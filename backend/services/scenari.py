@@ -1,10 +1,11 @@
 """Scenari "Cosa faccio se...?".
 
 Le risposte sono estratte dal foglio illustrativo con lo stesso retrieval del
-chatbot. Se nessun blocco contiene un'ancora dello scenario, il servizio
-restituisce un fallback esplicito invece di forzare una citazione poco
-pertinente. Le azioni sono testi di sicurezza rivisti, non consigli
-personalizzati.
+chatbot, privilegiando le sottosezioni strutturate del foglio (es. sovradosaggio,
+dimenticanza) e verificando le ancore sia nel titolo del paragrafo sia nel testo.
+Se nessun blocco è pertinente, il servizio restituisce un fallback esplicito
+invece di forzare una citazione poco pertinente. Le azioni sono testi di
+sicurezza rivisti, non consigli personalizzati.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from typing import Any
 from app import farmaci
 from app.config import SCENARI_FILE
 from services.citazioni import finestra_frasi
-from services.retrieval import cerca
+from services.retrieval import blocchi_per_farmaco, cerca, trova_blocco
 
 
 @lru_cache(maxsize=1)
@@ -46,20 +47,43 @@ def _trova_scenario(scenario_id: str) -> dict[str, Any]:
     raise KeyError(f"Scenario non trovato: {scenario_id}")
 
 
+def _maschera_esclusioni(testo: str, escludi_pattern: list[str] | None) -> str:
+    """Sostituisce i pattern esclusi (es. eccipienti) con spazi preservando gli offset."""
+    if not escludi_pattern:
+        return testo
+    risultato = testo
+    for pattern in escludi_pattern:
+        risultato = re.sub(
+            pattern,
+            lambda match: " " * (match.end() - match.start()),
+            risultato,
+            flags=re.IGNORECASE,
+        )
+    return risultato
+
+
 def _trova_ancora(
-    testo: str, ancore: list[str]
+    testo: str,
+    ancore: list[str],
+    escludi_pattern: list[str] | None = None,
 ) -> tuple[int, int, str] | None:
-    """Trova la prima ancora, ignorando a capo e spazi multipli."""
+    """Trova la prima ancora a confine di parola, ignorando a capo e spazi multipli."""
+    testo_cercato = _maschera_esclusioni(testo, escludi_pattern)
     for ancora in ancore:
-        pattern = r"\s+".join(re.escape(parte) for parte in ancora.split())
-        trovata = re.search(pattern, testo, re.IGNORECASE)
+        corpo = r"\s+".join(re.escape(parte) for parte in ancora.split())
+        pattern = rf"(?<!\w){corpo}(?!\w)"
+        trovata = re.search(pattern, testo_cercato, re.IGNORECASE)
         if trovata:
             return trovata.start(), trovata.end(), ancora
     return None
 
 
-def _contiene_ancora(testo: str, ancore: list[str]) -> bool:
-    return _trova_ancora(testo, ancore) is not None
+def _contiene_ancora(
+    testo: str,
+    ancore: list[str],
+    escludi_pattern: list[str] | None = None,
+) -> bool:
+    return _trova_ancora(testo, ancore, escludi_pattern=escludi_pattern) is not None
 
 
 def _inizio_estratto(testo: str, posizione: int, max_indietro: int = 120) -> int:
@@ -88,18 +112,19 @@ def _estratto_ancorato(
     testo: str,
     ancore: list[str],
     max_caratteri: int = 500,
+    escludi_pattern: list[str] | None = None,
 ) -> str:
     """Estrae la porzione di testo che contiene l'ancora dello scenario.
 
-    Le ancore più lunghe sono frasi ("non prenda una dose doppia"); quelle
-    corte sono parole. Partiamo dall'ancora e allarghiamo indietro fino a un
-    confine leggibile, poi chiudiamo alla frase successiva.
+    Restituisce sempre una sottostringa esatta di ``testo``. Quando l'ancora
+    era nel titolo del paragrafo o nella ``sottosezione_key``, parte dalle
+    prime frasi del blocco.
     """
-    trovata = _trova_ancora(testo, ancore)
+    trovata = _trova_ancora(testo, ancore, escludi_pattern=escludi_pattern)
     if trovata is None:
         return finestra_frasi(
             testo,
-            parole_chiave=ancore,
+            parole_chiave=(),
             max_frasi=3,
             max_caratteri=max_caratteri,
         )
@@ -126,22 +151,98 @@ def _estratto_ancorato(
     return estratto
 
 
+def _arricchisci_metadati(blocco: dict[str, Any]) -> dict[str, Any]:
+    """Aggiunge sezione_key/sottosezione_key dal documento quando mancano nel risultato retrieval."""
+    if "sottosezione_key" in blocco and "sezione_key" in blocco:
+        return blocco
+    completo = trova_blocco(blocco.get("blocco_id", ""))
+    if completo is None:
+        return blocco
+    return {
+        **blocco,
+        "sezione_key": completo.get("sezione_key"),
+        "sottosezione_key": completo.get("sottosezione_key"),
+    }
+
+
+def _blocco_escluso(blocco: dict[str, Any], scenario: dict[str, Any]) -> bool:
+    sottosezioni_escluse = set(scenario.get("sottosezioni_escluse") or ())
+    if blocco.get("sottosezione_key") in sottosezioni_escluse:
+        return True
+    if "composizione" in sottosezioni_escluse and blocco.get("sezione_key") == "composizione":
+        return True
+    return False
+
+
+def _blocco_matcha_ancora(blocco: dict[str, Any], scenario: dict[str, Any]) -> bool:
+    if _blocco_escluso(blocco, scenario):
+        return False
+    ancore = scenario["ancore"]
+    ancore_negative = scenario.get("ancore_negative", [])
+    escludi_pattern = scenario.get("escludi_pattern")
+    testo_con_titolo = f"{blocco.get('paragrafo', '')}\n{blocco.get('testo', '')}"
+    if not _contiene_ancora(testo_con_titolo, ancore, escludi_pattern=escludi_pattern):
+        return False
+    if ancore_negative and _contiene_ancora(blocco.get("testo", ""), ancore_negative):
+        # Se il blocco non contiene un'ancora forte positiva oltre a quella
+        # negativa, lo scartiamo; se invece il titolo del paragrafo matcha
+        # un'ancora dello scenario, lo teniamo.
+        if not _contiene_ancora(blocco.get("paragrafo", ""), ancore, escludi_pattern=escludi_pattern):
+            return False
+    return True
+
+
+def _seleziona_blocco(
+    risultati: list[dict[str, Any]],
+    tutti_blocchi: list[dict[str, Any]],
+    scenario: dict[str, Any],
+) -> dict[str, Any] | None:
+    risultati_meta = [_arricchisci_metadati(r) for r in risultati]
+    rank_retrieval = {r["blocco_id"]: idx for idx, r in enumerate(risultati_meta)}
+
+    # 1. Sottosezione strutturata esplicita (es. "sovradosaggio", "dimenticanza").
+    sottosezioni = set(scenario.get("sottosezioni") or ())
+    if sottosezioni:
+        candidati_strutturati = [
+            b
+            for b in tutti_blocchi
+            if b.get("sottosezione_key") in sottosezioni
+            and not _blocco_escluso(b, scenario)
+            and (b.get("testo") or "").strip()
+        ]
+        if candidati_strutturati:
+            candidati_strutturati.sort(
+                key=lambda b: rank_retrieval.get(b["blocco_id"], len(risultati_meta) + 1)
+            )
+            return candidati_strutturati[0]
+
+    # 2. Match ancora nei risultati ordinati dal retrieval.
+    for risultato in risultati_meta:
+        if _blocco_matcha_ancora(risultato, scenario):
+            return risultato
+
+    # 3. Fallback deterministico sui blocchi del farmaco (evita falsi negativi
+    #    quando il top-5 retrieval non contiene la sottosezione attesa).
+    visti = {r["blocco_id"] for r in risultati_meta}
+    for blocco in tutti_blocchi:
+        if blocco["blocco_id"] in visti:
+            continue
+        if blocco.get("sezione_key") == "composizione":
+            continue
+        if _blocco_matcha_ancora(blocco, scenario):
+            return blocco
+
+    return None
+
+
 def risolvi_scenario(scenario_id: str, farmaco_id: str) -> dict[str, Any]:
     """Risponde a uno scenario per un farmaco, citando il foglio."""
     farmaci.require(farmaco_id)
     scenario = _trova_scenario(scenario_id)
 
     risultati = cerca(scenario["query"], farmaco_id, limite=5)
-    ancore_negative = scenario.get("ancore_negative", [])
-    blocco = next(
-        (
-            risultato
-            for risultato in risultati
-            if _contiene_ancora(risultato["testo"], scenario["ancore"])
-            and not _contiene_ancora(risultato["testo"], ancore_negative)
-        ),
-        None,
-    )
+    tutti_blocchi = blocchi_per_farmaco(farmaco_id)
+    blocco = _seleziona_blocco(risultati, tutti_blocchi, scenario)
 
     if blocco is None:
         return {
@@ -159,6 +260,7 @@ def risolvi_scenario(scenario_id: str, farmaco_id: str) -> dict[str, Any]:
         blocco["testo"],
         scenario["ancore"],
         max_caratteri=500,
+        escludi_pattern=scenario.get("escludi_pattern"),
     )
     fonte = {
         "blocco_id": blocco["blocco_id"],

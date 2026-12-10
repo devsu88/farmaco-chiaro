@@ -25,7 +25,7 @@ CACHE_ROOT = Path(os.getenv("CACHE_DIR", str(DATA_DIR / "cache")))
 SIMPLIFY_DIR = CACHE_ROOT / "simplify"
 TTS_DIR = CACHE_ROOT / "tts"
 
-SIMPLIFY_PROMPT_VERSION = "etr-v2-concise"
+SIMPLIFY_PROMPT_VERSION = "etr-v3-safety"
 
 
 def _hash(*parts: str) -> str:

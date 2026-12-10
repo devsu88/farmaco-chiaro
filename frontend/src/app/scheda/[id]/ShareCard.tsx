@@ -14,17 +14,26 @@ function Sezione({
   testo: string
   icona: string
 }) {
+  const contenuto = testo.trim()
   return (
-    <section className="border border-gray-200 rounded-xl p-4">
+    <section className="border border-gray-200 rounded-xl p-4 bg-white">
       <h2 className="text-sm font-semibold text-green-800 uppercase tracking-wide mb-2">
         <span aria-hidden="true" className="mr-2">
           {icona}
         </span>
         {titolo}
       </h2>
-      <p className="text-base text-gray-800 leading-relaxed whitespace-pre-line">
-        {testo}
-      </p>
+      {contenuto ? (
+        <p className="text-base text-gray-800 leading-relaxed whitespace-pre-line">
+          {contenuto}
+        </p>
+      ) : (
+        <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3 leading-relaxed">
+          Questa informazione non è stata estratta automaticamente dal foglio
+          illustrativo. Consulti il foglio originale o chieda al medico o al
+          farmacista.
+        </p>
+      )}
     </section>
   )
 }

@@ -22,7 +22,12 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const [input, setInput] = useState("")
   const [messaggi, setMessaggi] = useState<
-    { ruolo: "utente" | "assistente"; testo: string; fonti?: FonteCitata[] }[]
+    {
+      ruolo: "utente" | "assistente"
+      testo: string
+      fonti?: FonteCitata[]
+      redFlag?: boolean
+    }[]
   >([])
   const [loading, setLoading] = useState(false)
   const [sessioneId, setSessioneId] = useState<string | null>(null)
@@ -69,7 +74,12 @@ export function ChatPanel({
       if (res.sessione_id) setSessioneId(res.sessione_id)
       setMessaggi((prev) => [
         ...prev,
-        { ruolo: "assistente", testo: res.risposta, fonti: res.fonti },
+        {
+          ruolo: "assistente",
+          testo: res.risposta,
+          fonti: res.fonti,
+          redFlag: Boolean(res.red_flag),
+        },
       ])
 
       if (res.fonti.length > 0) {
@@ -138,13 +148,29 @@ export function ChatPanel({
             }`}
           >
             <div
+              role={m.redFlag ? "alert" : undefined}
               className={`px-3 py-2 rounded-lg text-sm ${
                 m.ruolo === "utente"
                   ? "bg-blue-600 text-white"
-                  : "bg-gray-100 text-gray-800"
+                  : m.redFlag
+                    ? "bg-red-50 border-2 border-red-600 text-red-950 font-medium"
+                    : "bg-gray-100 text-gray-800"
               }`}
             >
-              {m.testo}
+              {m.redFlag && (
+                <p className="text-xs font-bold uppercase tracking-wider text-red-800 mb-1">
+                  Emergenza medica
+                </p>
+              )}
+              <p>{m.testo}</p>
+              {m.redFlag && (
+                <a
+                  href="tel:112"
+                  className="mt-2 inline-block px-3 py-1.5 bg-red-700 text-white text-xs font-semibold rounded hover:bg-red-800 focus:outline-none focus:ring-2 focus:ring-red-600"
+                >
+                  Chiama il 112
+                </a>
+              )}
             </div>
             {m.ruolo === "assistente" && m.fonti && m.fonti.length > 0 && (
               <div className="flex flex-col gap-1">

@@ -1,6 +1,19 @@
+import json
 import uuid
 
-from services.simplify import _chunk_text, _normalizza, semplifica
+import pytest
+
+from services.simplify import (
+    _chunk_text,
+    _merge,
+    _normalizza,
+    pulisci_testo,
+    semplifica,
+    verifica_dosaggi,
+)
+from services.simplify import (
+    testo_da_documento as estrai_testo_da_documento,
+)
 
 RISPOSTA = """
 {"una_frase": "Serve per il dolore.",
@@ -12,18 +25,22 @@ RISPOSTA = """
 
 
 class _Risposta:
-    content = RISPOSTA
+    def __init__(self, content=RISPOSTA):
+        self.content = content
 
 
 class _LLM:
     model_name = "fake-model"
 
-    def __init__(self):
+    def __init__(self, content=RISPOSTA):
         self.chiamate = 0
+        self._content = content
 
     def invoke(self, messages):
         self.chiamate += 1
-        return _Risposta()
+        if isinstance(self._content, Exception):
+            raise self._content
+        return _Risposta(self._content)
 
 
 def test_chunk_text_spezza_testi_lunghi():
@@ -69,3 +86,93 @@ def test_semplifica_usa_la_cache_persistente():
     assert primo["cached"] is False
     assert secondo["cached"] is True
     assert llm.chiamate == 1
+
+
+def test_semplifica_non_mette_in_cache_errori():
+    testo = f"Testo unico per errore provider {uuid.uuid4()}."
+    llm_rotto = _LLM(RuntimeError("upstream down"))
+    fallito = semplifica(testo, llm_rotto)
+    assert fallito.get("errore")
+    assert fallito["cached"] is False
+
+    # Il secondo tentativo con un modello sano non deve leggere il fallback dalla cache.
+    llm_sano = _LLM()
+    riuscito = semplifica(testo, llm_sano)
+    assert not riuscito.get("errore")
+    assert riuscito["versione_facile"]
+    assert riuscito["cached"] is False
+    assert llm_sano.chiamate == 1
+
+
+def test_verifica_dosaggi_rileva_dose_non_presente_nel_sorgente():
+    sorgente = "Assumere 500 mg ogni 6 ore. Non superare 3 g al giorno."
+    ok = verifica_dosaggi(
+        sorgente,
+        {
+            "una_frase": "Medicinale da 500 mg.",
+            "versione_facile": ["Prenda 500 mg ogni 6 ore."],
+            "entita_verificate": {"dosaggi_preservati": True, "note": ""},
+        },
+    )
+    assert ok["entita_verificate"]["dosaggi_preservati"] is True
+
+    alterato = verifica_dosaggi(
+        sorgente,
+        {
+            "una_frase": "Medicinale da 500 mg.",
+            "versione_facile": ["Prenda 2000 mg ogni 2 ore."],
+            "entita_verificate": {"dosaggi_preservati": True, "note": ""},
+        },
+    )
+    assert alterato["entita_verificate"]["dosaggi_preservati"] is False
+    assert "2000 mg" in alterato["entita_verificate"]["note"]
+
+
+def test_pulisci_testo_conserva_numeri_isolati_e_rimuove_footer_pagina():
+    grezzo = "Dose consigliata:\n500\nmg ogni 8 ore.\nPagina 2 di 5\nIta"
+    pulito = pulisci_testo(grezzo)
+    assert "500" in pulito
+    assert "Pagina 2 di 5" not in pulito
+    assert "\nIta" not in pulito
+
+
+def test_merge_propaga_errore_se_un_chunk_fallisce():
+    fuso = _merge(
+        [
+            json.loads(RISPOSTA),
+            {
+                "una_frase": "Semplificazione non disponibile al momento.",
+                "versione_facile": [],
+                "glossario": [],
+                "domande_farmacista": [],
+                "entita_verificate": {"dosaggi_preservati": False, "note": "errore"},
+                "errore": "timeout",
+            },
+        ],
+        2,
+    )
+    assert fuso.get("errore") == "timeout"
+    assert fuso["entita_verificate"]["dosaggi_preservati"] is False
+
+
+def test_testo_da_documento_usa_chiavi_strutturate_e_propaga_farmaco_mancante():
+    # Tachipirina 1000 compresse deve includere tutte e 5 le aree in "tutta".
+    testo_tachi = estrai_testo_da_documento("012745_01", "tutta")
+    assert testo_tachi is not None
+    for sezione in (
+        "### indicazioni",
+        "### posologia",
+        "### controindicazioni",
+        "### avvertenze",
+        "### effetti_indesiderati",
+    ):
+        assert sezione in testo_tachi
+
+    # Efferalgan / formulazioni che usano "Non usi" / "Come usare" ora includono controindicazioni e posologia.
+    testo_sci = estrai_testo_da_documento("012745_02", "tutta")
+    assert testo_sci is not None
+    assert "### controindicazioni" in testo_sci
+    assert "### posologia" in testo_sci
+
+    with pytest.raises(KeyError):
+        estrai_testo_da_documento("farmaco_che_non_esiste", "tutta")

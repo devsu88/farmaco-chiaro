@@ -1,5 +1,5 @@
 {
-  "versione": 1,
+  "versione": 2,
   "nota": "Testi di sicurezza rivisti per la demo. Le risposte sono sempre estratte dal foglio illustrativo; le azioni sono indicazioni generali e non sostituiscono medico o farmacista.",
   "scenari": [
     {
@@ -8,8 +8,9 @@
       "icona": "orologio",
       "descrizione": "Cosa fare se salta una dose.",
       "query": "ho dimenticato una dose non prenda una dose doppia compensare la dimenticanza",
-      "ancore": ["non prenda una dose doppia", "dimenticanza", "dose doppia", "dimentic"],
-      "azione": "Non prenda una dose doppia. Se è quasi ora della dose successiva, salti quella dimenticata e riprenda lo schema normale. In caso di dubbio chieda al medico o al farmacista.",
+      "sottosezioni": ["dimenticanza"],
+      "ancore": ["non prenda una dose doppia", "dimenticanza", "dose doppia", "dimentica", "dimenticato"],
+      "azione": "Non prenda una dose doppia per compensare la dimenticanza. Segua quanto indicato nel foglio illustrativo qui sopra oppure chieda al medico o al farmacista prima di decidere se saltare o recuperare la dose.",
       "urgenza": "normale",
       "fallback_risposta": "Il foglio illustrativo non riporta una regola specifica per la dose dimenticata. Non prenda una dose doppia e chieda al medico o al farmacista."
     },
@@ -18,10 +19,22 @@
       "titolo": "Ho preso una dose doppia",
       "icona": "doppia",
       "descrizione": "Cosa fare se ha preso troppo medicinale.",
-      "query": "ho preso una dose doppia troppo farmaco cosa devo fare",
-      "ancore": ["se prende più", "di quanto deve", "overdose"],
+      "query": "ho preso una dose doppia troppo farmaco sovradosaggio dose eccessiva cosa devo fare",
+      "sottosezioni": ["sovradosaggio"],
+      "ancore": [
+        "se prende più",
+        "se ha preso più",
+        "se usa più",
+        "se assume più",
+        "di quanto deve",
+        "dose eccessiva",
+        "dosaggio eccessivo",
+        "sovradosaggio",
+        "prende troppo",
+        "overdose"
+      ],
       "ancore_negative": ["dimenticanza", "compensare"],
-      "azione": "Non prenda altre dosi. Contatti subito il medico o un Centro Antiveleni. Se compaiono sonnolenza, difficoltà a respirare o altri sintomi gravi chiami il 112.",
+      "azione": "Non prenda altre dosi. Contatti subito il medico o un Centro Antiveleni. Se compaiono sonnolenza, difficoltà a respirare o altri sintomi gravi chiami il 112/118 o si rechi al Pronto Soccorso.",
       "urgenza": "contatta_medico",
       "fallback_risposta": "Il foglio illustrativo non riporta indicazioni specifiche per una dose doppia. Contatti subito il medico o un Centro Antiveleni."
     },
@@ -31,10 +44,19 @@
       "icona": "allerta",
       "descrizione": "Cosa fare se compare una reazione.",
       "query": "sto male dopo aver preso il farmaco reazione allergica effetti indesiderati gravi",
-      "ancore": ["contatti immediatamente", "interrompa immediatamente", "pronto soccorso", "difficoltà a respirare", "gonfiore del viso", "reazione allergica"],
-      "azione": "Se ha difficoltà a respirare, gonfiore di viso o gola, svenimento o eruzione estesa, chiami subito il 112. Per altri sintomi contatti il medico.",
+      "ancore": [
+        "contatti immediatamente",
+        "interrompa immediatamente",
+        "pronto soccorso",
+        "difficoltà a respirare",
+        "gonfiore del viso",
+        "dolore al petto",
+        "sanguinamento grave",
+        "reazione allergica"
+      ],
+      "azione": "Se ha difficoltà a respirare, gonfiore di viso o gola, dolore al petto, svenimento, sanguinamento grave o eruzione estesa, chiami subito il 112/118 o si rechi al Pronto Soccorso. Per altri sintomi contatti il medico.",
       "urgenza": "emergenza",
-      "fallback_risposta": "Il foglio illustrativo non riporta una reazione specifica. Se sta male contatti il medico; in caso di sintomi gravi chiami il 112."
+      "fallback_risposta": "Il foglio illustrativo non riporta una reazione specifica. Se sta male contatti il medico; in caso di sintomi gravi chiami il 112/118 o si rechi al Pronto Soccorso."
     },
     {
       "id": "alcol",
@@ -42,6 +64,10 @@
       "icona": "bicchiere",
       "descrizione": "Cosa dice il foglio sull'alcol.",
       "query": "posso bere alcol con questo farmaco",
+      "sottosezioni_escluse": ["eccipienti", "composizione"],
+      "escludi_pattern": [
+        "alcol\\s+(?:benzilico|cetostearilico|cetilico|stearilico|isopropilico|polivinilico|oleilico|ottildodecilico)"
+      ],
       "ancore": ["consumare alcol", "beva alcool", "con alcol", "con alcool", "alcol", "alcool"],
       "azione": "Chieda al medico o al farmacista prima di bere alcol. L'alcol può aumentare alcuni effetti indesiderati. Non guidi se si sente male.",
       "urgenza": "normale",

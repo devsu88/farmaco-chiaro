@@ -74,6 +74,57 @@ def test_chat_senza_api_key_restituisce_sessione_uuid(monkeypatch):
     body = risposta.json()
     assert body["sessione_id"] != "default"
     assert body["fallback_usato"] is True
+    assert "API key OpenRouter" not in body["risposta"]
+    assert "disclaimer" in body
+
+
+def test_chat_farmaco_inesistente_restituisce_404():
+    risposta = client.post(
+        "/api/chat",
+        json={
+            "farmaco_id": "farmaco_che_non_esiste",
+            "messaggio": "A cosa serve?",
+            "storico": [],
+        },
+    )
+    assert risposta.status_code == 404
+
+
+def test_chat_red_flag_escala_anche_senza_api_key(monkeypatch):
+    monkeypatch.setattr("app.routes.chat.has_valid_api_key", lambda: False)
+    risposta = client.post(
+        "/api/chat",
+        json={
+            "farmaco_id": "012745_01",
+            "messaggio": "Non riesco a respirare e mi si è gonfiata la gola",
+            "storico": [],
+        },
+    )
+    assert risposta.status_code == 200
+    body = risposta.json()
+    assert body["red_flag"] is True
+    assert body["urgenza"] == "emergenza"
+    assert "112" in body["risposta"]
+
+
+def test_chat_errore_provider_restituisce_502(monkeypatch):
+    from graph.chat_graph import ChatProviderError
+
+    monkeypatch.setattr("app.routes.chat.has_valid_api_key", lambda: True)
+
+    def _boom(**kwargs):
+        raise ChatProviderError("provider timeout")
+
+    monkeypatch.setattr("app.routes.chat.run_chat", _boom)
+    risposta = client.post(
+        "/api/chat",
+        json={
+            "farmaco_id": "012745_01",
+            "messaggio": "Posso prenderlo con la febbre?",
+            "storico": [],
+        },
+    )
+    assert risposta.status_code == 502
 
 
 def test_simplify_senza_api_key_restituisce_fallback(monkeypatch):
@@ -83,4 +134,24 @@ def test_simplify_senza_api_key_restituisce_fallback(monkeypatch):
         json={"farmaco_id": "012745_01", "testo": "Testo di prova."},
     )
     assert risposta.status_code == 200
-    assert risposta.json()["errore"]
+    body = risposta.json()
+    assert body["errore"]
+    assert "API key OpenRouter" not in body["errore"]
+    assert "disclaimer" in body
+
+
+def test_simplify_testo_solo_spazi_rifiutato_422():
+    risposta = client.post(
+        "/api/simplify",
+        json={"farmaco_id": "012745_01", "testo": "   "},
+    )
+    assert risposta.status_code == 422
+
+
+def test_simplify_farmaco_inesistente_restituisce_404():
+    risposta = client.post(
+        "/api/simplify",
+        json={"farmaco_id": "farmaco_che_non_esiste"},
+    )
+    assert risposta.status_code == 404
+    assert "Farmaco non trovato" in risposta.json()["detail"]

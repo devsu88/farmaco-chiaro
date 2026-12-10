@@ -24,6 +24,8 @@ export interface BloccoDocumento {
   blocco_id: string
   paragrafo: string
   testo: string
+  sezione_key?: string | null
+  sottosezione_key?: string | null
 }
 
 export interface SezioneDocumento {
@@ -46,8 +48,9 @@ export interface SimplifyResponse {
     dosaggi_preservati: boolean
     note: string
   }
-  errore?: string
+  errore?: string | null
   cached?: boolean
+  disclaimer?: string
 }
 
 export interface FonteCitata {
@@ -64,6 +67,9 @@ export interface ChatResponse {
   fonti: FonteCitata[]
   sessione_id: string
   fallback_usato: boolean
+  red_flag?: boolean
+  urgenza?: string | null
+  disclaimer?: string
 }
 
 export interface SchermataGuida {
@@ -82,6 +88,7 @@ export interface GuidaResponse {
   documento: string
   schermate: SchermataGuida[]
   riepilogo: string[]
+  disclaimer?: string
 }
 
 export interface ScenarioPreview {
@@ -105,6 +112,7 @@ export interface ScenarioResponse {
   urgenza: "normale" | "contatta_medico" | "emergenza"
   trovato: boolean
   fonti: FonteCitata[]
+  disclaimer?: string
 }
 
 export interface SchedaResponse {

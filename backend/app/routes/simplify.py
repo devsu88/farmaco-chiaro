@@ -39,8 +39,11 @@ def simplify(req: SimplifyRequest, request: Request) -> dict:
     else:
         try:
             testo = testo_da_documento(req.farmaco_id, req.sezione)
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc))
+        except KeyError:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Farmaco non trovato: {req.farmaco_id}",
+            )
         if not testo:
             raise HTTPException(
                 status_code=404,
@@ -51,7 +54,11 @@ def simplify(req: SimplifyRequest, request: Request) -> dict:
 
     if not req.forza:
         cached = cache.leggi_semplificazione(testo, SIMPLIFY_MODEL)
-        if cached is not None:
+        if (
+            cached is not None
+            and not cached.get("errore")
+            and cached.get("versione_facile")
+        ):
             log_event(
                 request,
                 "simplify_completed",
@@ -79,7 +86,7 @@ def simplify(req: SimplifyRequest, request: Request) -> dict:
             completion_tokens=0,
             total_tokens=0,
         )
-        return fallback("API key OpenRouter mancante o non valida")
+        return fallback("Servizio di semplificazione non disponibile al momento")
 
     llm = build_llm(model=SIMPLIFY_MODEL, temperature=0.2, max_tokens=2000)
     risultato = semplifica(testo, llm, forza=req.forza)

@@ -7,8 +7,8 @@ import json
 def parse_json_object(testo: str | None) -> dict:
     """Estrae il primo oggetto JSON valido da una risposta LLM.
 
-    Tollera code fence markdown e testo introduttivo. Restituisce ``{}`` se
-    non trova nulla di valido.
+    Tollera code fence markdown (anche ``JSON`` maiuscolo), testo introduttivo
+    o testo/graffe successive. Restituisce ``{}`` se non trova nulla di valido.
     """
     testo = (testo or "").strip()
     if not testo:
@@ -18,8 +18,9 @@ def parse_json_object(testo: str | None) -> dict:
         parti = testo.split("```")
         if len(parti) > 1:
             testo = parti[1]
-        if testo.lstrip().startswith("json"):
-            testo = testo.lstrip()[4:]
+        stripped = testo.lstrip()
+        if stripped[:4].lower() == "json":
+            testo = stripped[4:]
         testo = testo.strip()
 
     try:
@@ -28,12 +29,16 @@ def parse_json_object(testo: str | None) -> dict:
     except Exception:
         pass
 
-    start = testo.find("{")
-    end = testo.rfind("}")
-    if start != -1 and end > start:
-        try:
-            valore = json.loads(testo[start : end + 1])
-            return valore if isinstance(valore, dict) else {}
-        except Exception:
+    decoder = json.JSONDecoder()
+    pos = 0
+    while True:
+        start = testo.find("{", pos)
+        if start == -1:
             return {}
-    return {}
+        try:
+            valore, _ = decoder.raw_decode(testo, start)
+            if isinstance(valore, dict):
+                return valore
+        except json.JSONDecodeError:
+            pass
+        pos = start + 1

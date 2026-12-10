@@ -10,6 +10,11 @@ from app.config import (
     MAX_SIMPLIFY_TEXT_CHARS,
 )
 
+DEFAULT_DISCLAIMER = (
+    "Le informazioni provengono dal foglio illustrativo AIFA. "
+    "Non sostituisce il medico o il farmacista."
+)
+
 
 class FarmacoDetail(BaseModel):
     id: str
@@ -44,6 +49,8 @@ class BloccoDocumento(BaseModel):
     blocco_id: str
     paragrafo: str
     testo: str
+    sezione_key: str | None = None
+    sottosezione_key: str | None = None
 
 
 class SezioneDocumento(BaseModel):
@@ -62,6 +69,16 @@ class SimplifyRequest(BaseModel):
     sezione: str = Field(default="tutta", max_length=80)
     testo: str | None = Field(default=None, min_length=1, max_length=MAX_SIMPLIFY_TEXT_CHARS)
     forza: bool = False
+
+    @field_validator("testo")
+    @classmethod
+    def _testo_non_solo_spazi(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Il testo da semplificare non può essere vuoto")
+        return stripped
 
 
 class EntitaVerificate(BaseModel):
@@ -82,6 +99,7 @@ class SimplifyResponse(BaseModel):
     entita_verificate: EntitaVerificate = Field(default_factory=EntitaVerificate)
     errore: str | None = None
     cached: bool = False
+    disclaimer: str = DEFAULT_DISCLAIMER
 
 
 class ChatMessage(BaseModel):
@@ -111,6 +129,9 @@ class ChatResponse(BaseModel):
     fonti: list[FonteCitata] = Field(default_factory=list)
     sessione_id: str
     fallback_usato: bool = False
+    red_flag: bool = False
+    urgenza: str | None = None
+    disclaimer: str = DEFAULT_DISCLAIMER
 
 
 class SchermataGuida(BaseModel):
@@ -129,6 +150,7 @@ class GuidaResponse(BaseModel):
     documento: str
     schermate: list[SchermataGuida] = Field(default_factory=list)
     riepilogo: list[str] = Field(default_factory=list)
+    disclaimer: str = DEFAULT_DISCLAIMER
 
 
 class ScenarioPreview(BaseModel):
@@ -156,6 +178,7 @@ class ScenarioResponse(BaseModel):
     urgenza: str
     trovato: bool
     fonti: list[FonteCitata] = Field(default_factory=list)
+    disclaimer: str = DEFAULT_DISCLAIMER
 
 
 class SchedaResponse(BaseModel):

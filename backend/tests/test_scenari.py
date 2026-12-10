@@ -27,21 +27,47 @@ def test_dimenticanza_trova_la_regola_della_dose(farmaco_id):
     assert risultato["azione"]
 
 
-def test_dose_doppia_moment_trova_il_sovradosaggio():
-    risultato = risolvi_scenario("dose_doppia", "025669_01")
-    assert risultato["trovato"] is True
-    assert risultato["fonti"][0]["blocco_id"] == "025669_01_3_01"
-    assert "se ha preso più" in risultato["risposta"].lower()
+@pytest.mark.parametrize("farmaco_id", FARMACI)
+def test_dose_doppia_trova_il_sovradosaggio_sui_farmaci_demo(farmaco_id):
+    from services.retrieval import blocchi_per_farmaco
 
-
-@pytest.mark.parametrize(
-    "farmaco_id", ["012745_01", "004763_01", "026089_01", "020766_02"]
-)
-def test_dose_doppia_senza_ancora_resta_un_fallback_esplicito(farmaco_id):
     risultato = risolvi_scenario("dose_doppia", farmaco_id)
+    assert risultato["trovato"] is True
+    assert risultato["fonti"]
+    fonte = risultato["fonti"][0]
+    assert fonte["blocco_id"]
+    testi = {b["blocco_id"]: b["testo"] for b in blocchi_per_farmaco(farmaco_id)}
+    assert fonte["testo_evidenziato"] in testi[fonte["blocco_id"]]
+
+
+def test_dose_doppia_senza_sezione_resta_un_fallback_esplicito():
+    risultato = risolvi_scenario("dose_doppia", "005982_01")
     assert risultato["trovato"] is False
     assert risultato["fonti"] == []
     assert "non riporta indicazioni specifiche" in risultato["risposta"].lower()
+
+
+def test_alcol_ignora_sottostringhe_ed_eccipienti():
+    from services.scenari import _contiene_ancora
+
+    escludi = [r"alcol\s+(?:benzilico|cetostearilico)"]
+    assert _contiene_ancora("Sciroppo analcolico per bambini.", ["alcol"]) is False
+    assert (
+        _contiene_ancora(
+            "Questo medicinale contiene alcol benzilico come eccipiente.",
+            ["alcol"],
+            escludi_pattern=escludi,
+        )
+        is False
+    )
+    assert (
+        _contiene_ancora(
+            "Non consumare alcol durante il trattamento.",
+            ["alcol"],
+            escludi_pattern=escludi,
+        )
+        is True
+    )
 
 
 @pytest.mark.parametrize("farmaco_id", FARMACI)

@@ -28,6 +28,8 @@ def documento(farmaco_id: str) -> dict:
                 "blocco_id": blocco["blocco_id"],
                 "paragrafo": blocco["paragrafo"],
                 "testo": blocco["testo"],
+                "sezione_key": blocco.get("sezione_key"),
+                "sottosezione_key": blocco.get("sottosezione_key"),
             }
         )
 

@@ -14,3 +14,14 @@ def _reset_rate_limiter():
     limiter.reset()
     yield
     limiter.reset()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_disk_cache(tmp_path, monkeypatch):
+    """Isola la cache disco per evitare di scrivere in backend/data/cache/."""
+    from services import cache
+
+    cache_root = tmp_path / "cache"
+    monkeypatch.setattr(cache, "CACHE_ROOT", cache_root)
+    monkeypatch.setattr(cache, "SIMPLIFY_DIR", cache_root / "simplify")
+    monkeypatch.setattr(cache, "TTS_DIR", cache_root / "tts")

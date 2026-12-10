@@ -126,6 +126,16 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
         // Se nel frattempo la pagina mostra un altro farmaco, la risposta
         // riguarda una richiesta superata: scartala.
         if (farmacoIdRef.current !== idChiamata) return
+        const versioneValida =
+          !versione.errore && versione.versione_facile.length > 0
+        if (!versioneValida) {
+          setVersioneFacile(null)
+          setSimplifyError(
+            versione.errore ||
+              "La versione semplificata non è disponibile al momento. Consulta il foglio illustrativo nel tab Originale."
+          )
+          return
+        }
         setVersioneFacile(versione)
         // Preserva una citazione arrivata durante il volo: non azzera una
         // fonte già attiva.
@@ -432,7 +442,9 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
               </button>
             </div>
 
-            {versioneFacile && (
+            {versioneFacile &&
+              !versioneFacile.errore &&
+              versioneFacile.versione_facile.length > 0 && (
               <button
                 type="button"
                 onClick={() => speak(testoDaLeggere)}
@@ -518,13 +530,21 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
               </div>
             )}
 
-            {!semplificando && versioneFacile && (
+            {!semplificando &&
+              versioneFacile &&
+              !versioneFacile.errore &&
+              versioneFacile.versione_facile.length > 0 && (
               <>
                 <EasyText
                   unaFrase={versioneFacile.una_frase}
                   versioneFacile={versioneFacile.versione_facile}
                   glossario={versioneFacile.glossario}
                   domandeFarmacista={versioneFacile.domande_farmacista}
+                  dosaggiPreservati={
+                    versioneFacile.entita_verificate?.dosaggi_preservati
+                  }
+                  noteVerifica={versioneFacile.entita_verificate?.note}
+                  errore={versioneFacile.errore}
                 />
 
                 <div className="border border-gray-200 border-l-[3px] border-l-blue-600 bg-white p-4">
