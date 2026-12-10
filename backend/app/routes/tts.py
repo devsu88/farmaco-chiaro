@@ -3,18 +3,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
 
 from app.observability import log_event
 from app.rate_limit import rate_limit
+from app.schemas import TTSRequest
 from services.tts import TTSError, sintetizza
 
 router = APIRouter()
-
-
-class TTSRequest(BaseModel):
-    testo: str = Field(min_length=1, max_length=5000)
-    voce: str | None = Field(default=None, max_length=64)
 
 
 @router.post("/tts", dependencies=[Depends(rate_limit("tts"))])

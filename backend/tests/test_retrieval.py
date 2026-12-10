@@ -62,15 +62,18 @@ def test_fusione_rrf_combina_bm25_e_denso():
     assert all("score_rrf" in r for r in risultati)
 
 
-def test_cerca_usa_il_semantico_come_primario(monkeypatch):
+def test_cerca_usa_fusione_ibrida_rrf_in_modalita_semantic(monkeypatch):
     sentinella = {
         "blocco_id": "012745_01_1_00",
         "farmaco_id": "012745_01",
         "documento": "Foglio illustrativo",
         "sezione": "Indicazioni",
         "paragrafo": "Indicazioni",
+        "sezione_key": "indicazioni",
+        "sottosezione_key": "body",
         "testo": "Indicato per il dolore.",
-        "score": 1.0,
+        "score_dense": 0.95,
+        "score": 9.5,
     }
     chiamate = []
 
@@ -81,10 +84,25 @@ def test_cerca_usa_il_semantico_come_primario(monkeypatch):
     monkeypatch.setattr("services.retrieval.RETRIEVAL_MODE", "semantic")
     monkeypatch.setattr("services.retrieval._dense_results", fake_dense)
 
-    assert cerca("mal di testa", "012745_01", limite=3) == [sentinella]
+    risultati = cerca("mal di testa", "012745_01", limite=3)
+    assert risultati
+    assert risultati[0]["blocco_id"] == "012745_01_1_00"
+    assert "score_rrf" in risultati[0]
     assert chiamate[0][1] == "012745_01"
     # La query semantica usa i sinonimi clinici (testa -> cefalea).
     assert "cefalea" in chiamate[0][0]
+
+
+def test_cerca_usa_query_espansa_anche_con_query_intento():
+    # Anche se query_intento è valorizzato, i termini presenti solo in query
+    # (es. espansione LLM) devono produrre risultati.
+    risultati = cerca(
+        "cefalea dolore",
+        "012745_01",
+        limite=3,
+        query_intento="termine_non_presente_xyz",
+    )
+    assert risultati
 
 
 def test_cerca_ripiega_su_bm25_senza_semantico(monkeypatch):
@@ -95,6 +113,38 @@ def test_cerca_ripiega_su_bm25_senza_semantico(monkeypatch):
     assert all("blocco_id" in risultato for risultato in risultati)
 
 
+def test_cerca_farmaci_default_e_lessicale_senza_embedding(monkeypatch):
+    chiamato = []
+
+    def _boom(*a, **k):
+        chiamato.append(True)
+        raise AssertionError("La ricerca home di default non deve chiamare Qdrant/embeddings")
+
+    monkeypatch.setattr("services.retrieval.RETRIEVAL_MODE", "semantic")
+    monkeypatch.setattr("services.vector_store.query_dense", _boom)
+
+    risultati = cerca_farmaci("tachipirina 1000 mg compresse")
+    assert risultati and risultati[0]["id"] == "012745_01"
+    assert chiamato == []
+
+
+def test_cerca_farmaci_sintomi_non_restituisce_psicofarmaci():
+    top_febbre = [r["nome"].lower() for r in cerca_farmaci("mal di testa febbre", limite=3)]
+    assert top_febbre
+    assert not any(bad in nome for nome in top_febbre for bad in ("mutabon", "xamamina", "obimal"))
+
+    top_denti = [r["nome"].lower() for r in cerca_farmaci("mal di denti", limite=3)]
+    assert top_denti
+    assert not any(bad in nome for nome in top_denti for bad in ("mutabon", "xamamina", "obimal"))
+    assert any("tachipirina" in nome or "aspirina" in nome for nome in top_denti)
+
+
+def test_cerca_farmaci_ore_non_matcha_sottostringa_nome():
+    top = cerca_farmaci("ore", limite=3)
+    assert top
+    assert not any("depamide" in r["nome"].lower() for r in top)
+
+
 def test_cerca_farmaci_fonde_semantica_e_parole_chiave(monkeypatch):
     monkeypatch.setattr("services.retrieval.RETRIEVAL_MODE", "semantic")
     monkeypatch.setattr(
@@ -102,7 +152,7 @@ def test_cerca_farmaci_fonde_semantica_e_parole_chiave(monkeypatch):
         lambda *a, **k: [{"farmaco_id": "049580_01", "score_dense": 0.9}],
     )
 
-    risultati = cerca_farmaci("tachipirina 1000 mg compresse")
+    risultati = cerca_farmaci("tachipirina 1000 mg compresse", semantic=True)
     ids = [risultato["id"] for risultato in risultati]
     assert ids[0] == "012745_01"
     assert "049580_01" in ids
@@ -117,7 +167,7 @@ def test_cerca_farmaci_semantica_aggiunge_farmaci_non_lessicali(monkeypatch):
         "services.vector_store.query_dense",
         lambda *a, **k: [{"farmaco_id": "025669_01", "score_dense": 0.8}],
     )
-    assert [r["id"] for r in cerca_farmaci("qualcosa")] == ["025669_01"]
+    assert [r["id"] for r in cerca_farmaci("qualcosa", semantic=True)] == ["025669_01"]
 
 
 def test_reset_cache_ricarica_gli_artefatti():

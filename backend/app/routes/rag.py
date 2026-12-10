@@ -1,11 +1,13 @@
 """Stato del RAG e keepalive del cluster Qdrant."""
 from __future__ import annotations
 
+import hmac
 import json
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 
-from app import farmaci
+from app import config, farmaci
 from app.config import INDEX_META_FILE, QDRANT_COLLECTION, QDRANT_URL, RETRIEVAL_MODE
 from services import vector_store
 
@@ -19,6 +21,17 @@ def _meta() -> dict:
         return json.loads(INDEX_META_FILE.read_text(encoding="utf-8"))
     except (ValueError, OSError):
         return {}
+
+
+def _verifica_cron_auth(request: Request) -> None:
+    """Verifica ``Authorization: Bearer <CRON_SECRET>`` se configurato."""
+    secret = config.CRON_SECRET
+    if not secret:
+        return
+    expected = f"Bearer {secret}"
+    supplied = request.headers.get("authorization", "")
+    if not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Non autorizzato")
 
 
 @router.get("/rag/status")
@@ -44,12 +57,16 @@ def rag_status() -> dict:
 
 
 @router.get("/rag/keepalive")
-def rag_keepalive() -> dict:
+def rag_keepalive(request: Request):
     """Tocca il cluster Qdrant per evitare la sospensione del free tier."""
+    _verifica_cron_auth(request)
     count = vector_store.count()
-    return {"ok": count > 0, "qdrant_count": count}
+    payload = {"ok": count > 0, "qdrant_count": count}
+    if count <= 0:
+        return JSONResponse(status_code=503, content=payload)
+    return payload
 
 
 @router.post("/rag/keepalive")
-def rag_keepalive_post() -> dict:
-    return rag_keepalive()
+def rag_keepalive_post(request: Request):
+    return rag_keepalive(request)

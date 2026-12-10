@@ -1,13 +1,16 @@
-import { proxyToBackend } from "@/lib/backend"
+import { proxyToBackend, readBoundedJsonBody } from "@/lib/backend"
+
+export const maxDuration = 60
 
 export async function POST(request: Request) {
-  const body = await request.json()
+  const parsed = await readBoundedJsonBody(request)
+  if ("error" in parsed) return parsed.error
   return proxyToBackend(
     "/api/simplify",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: parsed.body,
     },
     request
   )

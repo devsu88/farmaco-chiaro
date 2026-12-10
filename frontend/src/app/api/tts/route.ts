@@ -1,13 +1,16 @@
-import { proxyAudio } from "@/lib/backend"
+import { proxyAudio, readBoundedJsonBody } from "@/lib/backend"
+
+export const maxDuration = 60
 
 export async function POST(request: Request) {
-  const body = await request.json()
+  const parsed = await readBoundedJsonBody(request)
+  if ("error" in parsed) return parsed.error
   return proxyAudio(
     "/api/tts",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: parsed.body,
     },
     request
   )

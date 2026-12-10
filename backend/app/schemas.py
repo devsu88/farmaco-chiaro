@@ -1,6 +1,8 @@
 """Schemi Pydantic condivisi tra route e servizi."""
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
 
 from app.config import (
@@ -8,6 +10,7 @@ from app.config import (
     MAX_CHAT_HISTORY_TURNS,
     MAX_CHAT_MESSAGE_CHARS,
     MAX_SIMPLIFY_TEXT_CHARS,
+    TTS_MAX_CHARS,
 )
 
 DEFAULT_DISCLAIMER = (
@@ -103,8 +106,21 @@ class SimplifyResponse(BaseModel):
 
 
 class ChatMessage(BaseModel):
-    ruolo: str = Field(min_length=1, max_length=20)
+    ruolo: Literal["utente", "assistente"]
     testo: str = Field(max_length=MAX_CHAT_HISTORY_MESSAGE_CHARS)
+
+
+class TTSRequest(BaseModel):
+    testo: str = Field(min_length=1, max_length=TTS_MAX_CHARS)
+    voce: str | None = Field(default=None, max_length=64)
+
+    @field_validator("testo")
+    @classmethod
+    def _testo_tts_non_vuoto(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Il testo da leggere non può essere vuoto")
+        return stripped
 
 
 class ChatRequest(BaseModel):

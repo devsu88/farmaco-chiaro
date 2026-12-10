@@ -12,6 +12,8 @@ import os
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 
+from app.config import _int_env
+
 load_dotenv()
 
 OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
@@ -21,7 +23,7 @@ CHAT_MODEL = os.getenv("CHAT_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free")
 SIMPLIFY_MODEL = os.getenv("SIMPLIFY_MODEL", CHAT_MODEL)
 
 # Timeout in secondi per singola richiesta
-LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "90"))
+LLM_TIMEOUT = _int_env("LLM_TIMEOUT", 90)
 
 
 def has_valid_api_key() -> bool:

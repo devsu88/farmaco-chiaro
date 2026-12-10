@@ -101,3 +101,54 @@ def test_formatter_mantiene_il_prefisso_per_gli_altri_logger():
     )
 
     assert formatter.format(record) == "INFO uvicorn.error avvio"
+
+
+def test_request_id_sanitizzato():
+    valido = client.get("/health", headers={"x-request-id": "req_abc-123.4"})
+    assert valido.headers["x-request-id"] == "req_abc-123.4"
+
+    invalido = client.get("/health", headers={"x-request-id": "bad id\t" + "x" * 100})
+    assert invalido.headers["x-request-id"] != "bad id\t" + "x" * 100
+    assert len(invalido.headers["x-request-id"]) == 32
+
+
+def test_client_hash_usa_salt_non_reversibile(monkeypatch):
+    import hashlib
+
+    from app.observability import _hash_ip
+
+    monkeypatch.setattr("app.config.LOG_HASH_SALT", "salt-segreto-test")
+    salted = _hash_ip("203.0.113.9")
+    unsalted = hashlib.sha256(b"203.0.113.9").hexdigest()[:12]
+    assert salted != unsalted
+
+
+def test_errore_500_mantiene_cors_request_id_e_jsonl_pulito(monkeypatch, caplog):
+    def _boom(_q, semantic=False):
+        raise RuntimeError("esplosione test")
+
+    monkeypatch.setattr("app.routes.search.cerca_farmaci", _boom)
+    caplog.set_level(logging.INFO, logger="app.observability")
+
+    safe_client = TestClient(app, raise_server_exceptions=False)
+    risposta = safe_client.get(
+        "/api/search",
+        params={"q": "febbre"},
+        headers={
+            "Origin": "http://localhost:3000",
+            "X-Request-ID": "req-500-check",
+        },
+    )
+    assert risposta.status_code == 500
+    assert risposta.headers.get("access-control-allow-origin") == "http://localhost:3000"
+    assert risposta.headers.get("x-request-id") == "req-500-check"
+    assert risposta.json()["error"]["code"] == "INTERNAL_ERROR"
+
+    obs_records = [
+        r for r in caplog.records if r.name == "app.observability"
+    ]
+    assert len(obs_records) == 1
+    assert obs_records[0].exc_info is None
+    parsed = json.loads(obs_records[0].getMessage())
+    assert parsed["status"] == 500
+    assert parsed["request_id"] == "req-500-check"

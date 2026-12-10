@@ -56,8 +56,51 @@ def test_rag_keepalive_segnala_il_conteggio(monkeypatch):
 
 def test_rag_keepalive_con_qdrant_vuoto(monkeypatch):
     monkeypatch.setattr("app.routes.rag.vector_store.count", lambda: 0)
-    corpo = client.get("/api/rag/keepalive").json()
-    assert corpo["ok"] is False
+    risposta = client.get("/api/rag/keepalive")
+    assert risposta.status_code == 503
+    assert risposta.json()["ok"] is False
+
+
+def test_rag_keepalive_richiede_cron_secret_se_configurato(monkeypatch):
+    monkeypatch.setattr("app.config.CRON_SECRET", "cron-segreto")
+    monkeypatch.setattr("app.routes.rag.vector_store.count", lambda: 100)
+
+    assert client.get("/api/rag/keepalive").status_code == 401
+    assert (
+        client.get(
+            "/api/rag/keepalive",
+            headers={"Authorization": "Bearer sbagliato"},
+        ).status_code
+        == 401
+    )
+    ok = client.get(
+        "/api/rag/keepalive",
+        headers={"Authorization": "Bearer cron-segreto"},
+    )
+    assert ok.status_code == 200
+    assert ok.json() == {"ok": True, "qdrant_count": 100}
+
+
+def test_path_id_invalido_rifiutato_422():
+    assert client.get("/api/farmaci/bad.id").status_code == 422
+    assert (
+        client.post(
+            "/api/scenari/bad.id",
+            json={"farmaco_id": "012745_01"},
+        ).status_code
+        == 422
+    )
+
+
+def test_ready_non_espone_path_o_eccezioni_interne(monkeypatch):
+    monkeypatch.setattr(
+        "app.main.farmaci.valida_file",
+        lambda: ["/app/data/rag/chunks.jsonl"],
+    )
+    risposta = client.get("/ready")
+    assert risposta.status_code == 503
+    assert "/app/data/rag" not in risposta.text
+    assert risposta.json()["status"] == "not_ready"
 
 
 def test_chat_senza_api_key_restituisce_sessione_uuid(monkeypatch):

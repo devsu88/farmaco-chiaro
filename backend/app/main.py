@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -11,28 +12,45 @@ from fastapi.responses import JSONResponse
 from app import farmaci
 from app.config import FRONTEND_ORIGINS
 from app.observability import RequestLogMiddleware, configure_logging
+from app.rate_limit import RequestBodyLimitMiddleware
 from app.routes import chat, rag, search, simplify, tts
 from app.routes import farmaci as farmaci_routes
 from app.routes import scenari as scenari_routes
 from app.version import BUILD_TIME, COMMIT_SHA
-from services import vector_store
+from services import online_embeddings, retrieval, scenari, vector_store
 
 load_dotenv()
 configure_logging()
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Farmaco Chiaro API", version="0.3.0")
 
-# L'ultimo middleware aggiunto è il più esterno: CORS deve avvolgere anche le
-# risposte di errore (429/413) e gli header di request id.
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Precarica registro e indici allo startup e rilascia i client allo shutdown."""
+    try:
+        farmaci.all()
+        retrieval.warmup()
+        scenari.elenco_scenari()
+    except Exception:
+        logger.warning("Warmup iniziale incompleto", exc_info=True)
+    yield
+    vector_store.reset_client()
+    online_embeddings.close_client()
+
+
+app = FastAPI(title="Farmaco Chiaro API", version="0.3.0", lifespan=lifespan)
+
+# Ordine Starlette (l'ultimo aggiunto è il più esterno):
+# CORS -> RequestLogMiddleware (cattura 500 + X-Request-ID) -> RequestBodyLimitMiddleware -> Routes
+app.add_middleware(RequestBodyLimitMiddleware)
 app.add_middleware(RequestLogMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=FRONTEND_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type"],
-    expose_headers=["Retry-After", "X-Request-ID"],
+    allow_headers=["Content-Type", "X-Request-ID"],
+    expose_headers=["Retry-After", "X-Request-ID", "X-RateLimit-Limit"],
 )
 
 app.include_router(farmaci_routes.router, prefix="/api")
@@ -44,27 +62,13 @@ app.include_router(scenari_routes.router, prefix="/api")
 app.include_router(rag.router, prefix="/api")
 
 
-@app.exception_handler(Exception)
-async def unhandled_exception_handler(request, exc: Exception):
-    logger.exception("Errore non gestito su %s %s", request.method, request.url.path)
-    return JSONResponse(
-        status_code=500,
-        content={
-            "error": {
-                "code": "INTERNAL_ERROR",
-                "message": "Errore interno del servizio",
-            }
-        },
-    )
-
-
 @app.get("/")
-def root() -> dict:
+async def root() -> dict:
     return {"status": "ok", "service": "farmaco-chiaro-backend"}
 
 
 @app.get("/health")
-def health() -> dict:
+async def health() -> dict:
     return {
         "status": "healthy",
         "commit": COMMIT_SHA,
@@ -73,26 +77,28 @@ def health() -> dict:
 
 
 @app.get("/ready")
-def ready():
+async def ready():
     """Readiness: registro, artefatti e (non bloccante) Qdrant."""
     try:
         mancanti = farmaci.valida_file()
         if mancanti:
+            logger.error("Artefatti RAG mancanti: %s", mancanti)
             return JSONResponse(
                 status_code=503,
                 content={
                     "status": "not_ready",
                     "error": "Artefatti RAG mancanti",
-                    "dettagli": mancanti,
                 },
             )
-    except Exception as exc:
+        totale_farmaci = len(farmaci.all())
+    except Exception:
+        logger.exception("Errore nel controllo readiness")
         return JSONResponse(
             status_code=503,
-            content={"status": "not_ready", "error": str(exc)},
+            content={"status": "not_ready", "error": "Servizio non pronto"},
         )
     return {
         "status": "ready",
-        "farmaci": len(farmaci.all()),
+        "farmaci": totale_farmaci,
         "qdrant": vector_store.is_available(),
     }

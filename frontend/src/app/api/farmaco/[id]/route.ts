@@ -1,9 +1,11 @@
-import { proxyToBackend } from "@/lib/backend"
+import { proxyToBackend, validateRouteId } from "@/lib/backend"
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
-  return proxyToBackend(`/api/farmaci/${encodeURIComponent(id)}`)
+  const invalid = validateRouteId(id)
+  if (invalid) return invalid
+  return proxyToBackend(`/api/farmaci/${encodeURIComponent(id)}`, undefined, request)
 }

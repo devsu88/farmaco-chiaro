@@ -14,9 +14,11 @@ import hashlib
 import json
 import logging
 import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app import config
 from app.config import DATA_DIR
 
 logger = logging.getLogger(__name__)
@@ -32,14 +34,58 @@ def _hash(*parts: str) -> str:
     return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
 
 
+def _enforce_cache_cap(directory: Path) -> None:
+    """Rimuove i file meno recenti (best-effort) se la cache supera CACHE_MAX_BYTES."""
+    try:
+        if not directory.exists():
+            return
+        entries: list[tuple[float, int, Path]] = []
+        total = 0
+        for item in directory.iterdir():
+            if not item.is_file() or item.suffix == ".tmp":
+                continue
+            stat = item.stat()
+            total += stat.st_size
+            entries.append((stat.st_mtime, stat.st_size, item))
+        if total <= config.CACHE_MAX_BYTES:
+            return
+        entries.sort(key=lambda e: e[0])
+        for _, size, item in entries:
+            if total <= config.CACHE_MAX_BYTES:
+                break
+            try:
+                item.unlink()
+                total -= size
+            except OSError:
+                continue
+    except OSError:
+        return
+
+
 def _atomic_write(path: Path, data: bytes) -> None:
+    tmp_path: str | None = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        tmp.write_bytes(data)
-        tmp.replace(path)
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = handle.name
+            handle.write(data)
+        os.replace(tmp_path, path)
+        tmp_path = None
+        _enforce_cache_cap(path.parent)
     except OSError:
         logger.warning("Cache non scrivibile: %s", path, exc_info=True)
+    finally:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
 
 def chiave_semplificazione(testo: str, modello: str) -> str:

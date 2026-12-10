@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import array
 import io
+import logging
 import os
 import re
 import sys
@@ -16,16 +17,18 @@ import wave
 
 import httpx
 
+from app.config import TTS_MAX_CHARS, _int_env
 from app.llm import OPENROUTER_API_KEY, OPENROUTER_BASE_URL, has_valid_api_key
 from services import cache
 
+logger = logging.getLogger(__name__)
+
 TTS_MODEL = os.getenv("TTS_MODEL", "heygen/heygen-voice-1-turbo:free")
 TTS_VOICE = os.getenv("TTS_VOICE", "nadine")
-TTS_TIMEOUT = int(os.getenv("TTS_TIMEOUT", "90"))
-TTS_MAX_CHARS = int(os.getenv("TTS_MAX_CHARS", "5000"))
+TTS_TIMEOUT = _int_env("TTS_TIMEOUT", 90)
 # Il PCM di HeyGen arriva a 44.1 kHz: per la voce 16 kHz è più che
 # sufficiente e riduce di ~2,7 volte la dimensione del WAV.
-TTS_SAMPLE_RATE = int(os.getenv("TTS_SAMPLE_RATE", "16000"))
+TTS_SAMPLE_RATE = _int_env("TTS_SAMPLE_RATE", 16000, minimum=8000)
 TTS_CACHE_MODEL = f"{TTS_MODEL}@{TTS_SAMPLE_RATE}"
 
 
@@ -131,14 +134,23 @@ def sintetizza(testo: str, voce: str | None = None) -> bytes:
         raise TTSError("Servizio di sintesi vocale non raggiungibile")
 
     if risposta.status_code != 200:
+        dettaglio = ""
         try:
-            dettaglio = risposta.json().get("error", {}).get("message", "")
+            body = risposta.json()
+            if isinstance(body, dict):
+                err = body.get("error")
+                if isinstance(err, dict):
+                    dettaglio = str(err.get("message") or "")
+                elif isinstance(err, str):
+                    dettaglio = err
         except ValueError:
             dettaglio = ""
-        raise TTSError(
-            f"OpenRouter TTS ha risposto {risposta.status_code}"
-            + (f": {str(dettaglio)[:200]}" if dettaglio else "")
+        logger.warning(
+            "OpenRouter TTS ha risposto %s: %s",
+            risposta.status_code,
+            dettaglio[:200],
         )
+        raise TTSError("Servizio di sintesi vocale temporaneamente non disponibile")
 
     rate, channels = _audio_params(risposta.headers.get("content-type", ""))
     audio = _pcm_to_wav(
