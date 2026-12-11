@@ -44,12 +44,30 @@ FORBIDDEN_DIRS = {
     "node_modules",
     ".next",
     ".venv",
+    ".vercel",
     "__pycache__",
     ".pytest_cache",
     ".ruff_cache",
     ".playwright-mcp",
     ".superpowers",
 }
+
+FORBIDDEN_PREFIXES = (
+    "backend/data/cache/",
+    "backend/data/rag/markdown/",
+    "backend/data/rag/embeddings/",
+    "backend/data/rag/text/",
+    "backend/data/rag/pdf/",
+)
+
+FORBIDDEN_FILES = {
+    "frontend/tsconfig.tsbuildinfo",
+    "backend/data/rag_quarantine.jsonl",
+    "backend/data/eval_report.json",
+    "REPORT.md",
+}
+
+FORBIDDEN_SUFFIXES = (".pem", ".key")
 
 SKILL_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
@@ -101,17 +119,17 @@ def _strip_jsonc(text: str) -> str:
     return "".join(out)
 
 
-def _tracked_files() -> list[str]:
+def _tracked_files(root: Path = ROOT) -> list[str]:
     try:
         result = subprocess.run(
             ["git", "ls-files"],
-            cwd=ROOT,
+            cwd=root,
             check=True,
             capture_output=True,
             text=True,
         )
-    except (OSError, subprocess.CalledProcessError):
-        return []
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise RuntimeError(f"cannot inspect tracked files with git ls-files: {exc}") from exc
     return [line for line in result.stdout.splitlines() if line.strip()]
 
 
@@ -122,16 +140,19 @@ def _forbidden_tracked(path: str) -> bool:
         return True
     if name.startswith(".env.") and name != ".env.example":
         return True
+    if name.lower().endswith(FORBIDDEN_SUFFIXES):
+        return True
     if any(part in FORBIDDEN_DIRS for part in parts):
         return True
-    if path.startswith("backend/data/cache/"):
+    if any(path.startswith(prefix) for prefix in FORBIDDEN_PREFIXES):
         return True
-    if path in {"frontend/tsconfig.tsbuildinfo"}:
+    if path in FORBIDDEN_FILES:
         return True
     return False
 
 
-def main() -> int:
+def main(root: Path | None = None) -> int:
+    repo_root = root or ROOT
     errors: list[str] = []
 
     def require(condition: bool, message: str) -> None:
@@ -139,27 +160,27 @@ def main() -> int:
             errors.append(message)
 
     for relative in REQUIRED:
-        path = ROOT / relative
+        path = repo_root / relative
         require(path.is_file(), f"missing required file: {relative}")
         if path.is_file():
             require(path.stat().st_size > 0, f"empty required file: {relative}")
 
-    agents_md = (ROOT / "AGENTS.md").read_text(encoding="utf-8") if (ROOT / "AGENTS.md").is_file() else ""
+    agents_md = (repo_root / "AGENTS.md").read_text(encoding="utf-8") if (repo_root / "AGENTS.md").is_file() else ""
     for token in ("make test", "make lint", "make build", "make check", "REVIEW.md", "docs/ai-native"):
         require(token in agents_md, f"AGENTS.md does not mention {token!r}")
 
-    claude_md = (ROOT / "CLAUDE.md").read_text(encoding="utf-8") if (ROOT / "CLAUDE.md").is_file() else ""
+    claude_md = (repo_root / "CLAUDE.md").read_text(encoding="utf-8") if (repo_root / "CLAUDE.md").is_file() else ""
     require("AGENTS.md" in claude_md, "CLAUDE.md is not a pointer to AGENTS.md")
 
-    review_md = (ROOT / "REVIEW.md").read_text(encoding="utf-8") if (ROOT / "REVIEW.md").is_file() else ""
+    review_md = (repo_root / "REVIEW.md").read_text(encoding="utf-8") if (repo_root / "REVIEW.md").is_file() else ""
     for token in ("## Passes", "Important"):
         require(token in review_md, f"REVIEW.md is missing {token!r}")
     require("nits" in review_md.lower(), "REVIEW.md does not define nits")
 
-    readme_md = (ROOT / "README.md").read_text(encoding="utf-8") if (ROOT / "README.md").is_file() else ""
+    readme_md = (repo_root / "README.md").read_text(encoding="utf-8") if (repo_root / "README.md").is_file() else ""
     require("make check" in readme_md, "README.md does not document `make check`")
 
-    config_path = ROOT / "opencode.jsonc"
+    config_path = repo_root / "opencode.jsonc"
     if config_path.is_file():
         try:
             config = json.loads(_strip_jsonc(config_path.read_text(encoding="utf-8")))
@@ -167,7 +188,7 @@ def main() -> int:
         except json.JSONDecodeError as exc:
             errors.append(f"opencode.jsonc is not valid JSONC: {exc}")
 
-    skills = sorted((ROOT / ".opencode/skills").glob("*/SKILL.md"))
+    skills = sorted((repo_root / ".opencode/skills").glob("*/SKILL.md"))
     require(bool(skills), "no skills found under .opencode/skills/")
     for skill in skills:
         fields = _frontmatter(skill)
@@ -178,7 +199,7 @@ def main() -> int:
             f"{skill.parent.name}: skill id is not kebab-case",
         )
 
-    agents = sorted((ROOT / ".opencode/agents").glob("*.md"))
+    agents = sorted((repo_root / ".opencode/agents").glob("*.md"))
     require(bool(agents), "no agents found under .opencode/agents/")
     for agent in agents:
         fields = _frontmatter(agent)
@@ -186,21 +207,34 @@ def main() -> int:
 
     initiatives = [
         path
-        for path in sorted((ROOT / "docs/ai-native").glob("*"))
+        for path in sorted((repo_root / "docs/ai-native").glob("*"))
         if path.is_dir() and not path.name.startswith(".")
     ]
-    complete = [
-        path
-        for path in initiatives
-        if all((path / name).is_file() and (path / name).stat().st_size > 0 for name in ("intent.md", "spec.md", "plan.md"))
-    ]
-    require(bool(complete), "no docs/ai-native/<date>-<slug>/ with intent, spec and plan")
+    require(bool(initiatives), "no docs/ai-native/<date>-<slug>/ with intent, spec and plan")
+    complete: list[Path] = []
+    for path in initiatives:
+        missing_docs = [
+            name
+            for name in ("intent.md", "spec.md", "plan.md")
+            if not ((path / name).is_file() and (path / name).stat().st_size > 0)
+        ]
+        if missing_docs:
+            errors.append(
+                f"incomplete initiative {path.name}: missing or empty {', '.join(missing_docs)}"
+            )
+        else:
+            complete.append(path)
 
-    tracked = _tracked_files()
-    forbidden = [path for path in tracked if _forbidden_tracked(path)]
-    require(not forbidden, f"forbidden tracked files: {', '.join(forbidden[:10])}")
+    tracked: list[str] = []
+    try:
+        tracked = _tracked_files(repo_root)
+    except RuntimeError as exc:
+        errors.append(str(exc))
+    else:
+        forbidden = [path for path in tracked if _forbidden_tracked(path)]
+        require(not forbidden, f"forbidden tracked files: {', '.join(forbidden[:10])}")
 
-    farmaci_path = ROOT / "backend/data/rag/farmaci.json"
+    farmaci_path = repo_root / "backend/data/rag/farmaci.json"
     farmaci = 0
     if farmaci_path.is_file():
         try:
@@ -210,7 +244,7 @@ def main() -> int:
     require(farmaci > 0, "backend/data/rag/farmaci.json has no drugs")
 
     for name in ("chunks.jsonl", "sections.jsonl", "documento.jsonl"):
-        path = ROOT / "backend/data/rag" / name
+        path = repo_root / "backend/data/rag" / name
         if path.is_file():
             require(path.stat().st_size > 0, f"{name} is empty")
 

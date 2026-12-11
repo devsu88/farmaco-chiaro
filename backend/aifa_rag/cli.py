@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from aifa_rag import config
@@ -89,7 +89,7 @@ def cmd_markdown(args: argparse.Namespace) -> None:
             empty += 1
             continue
         fetched_at = datetime.fromtimestamp(
-            text_path.stat().st_mtime, tz=timezone.utc
+            text_path.stat().st_mtime, tz=UTC
         ).isoformat(timespec="seconds")
         for index, leaflet in enumerate(leaflets, start=1):
             write_markdown(

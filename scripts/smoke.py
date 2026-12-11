@@ -72,14 +72,16 @@ def run_checks(
     try:
         status, _, body = get(health_path)
         data = _json(body)
-        commit = str(data.get("commit", "unknown"))
-        unknown = commit == "unknown"
+        raw_commit = data.get("commit")
+        commit = raw_commit.strip() if isinstance(raw_commit, str) else ""
+        missing_commit = not commit or commit.lower() in {"unknown", "none", "null"}
+        display_commit = commit or "unknown"
         ok = status == 200 and data.get("status") == "healthy"
-        detail = f"status={status} commit={commit}"
-        if require_commit and unknown:
+        detail = f"status={status} commit={display_commit}"
+        if require_commit and missing_commit:
             ok = False
             detail += " (commit richiesto)"
-        results.append(Result("health", ok, detail, warning=unknown and ok))
+        results.append(Result("health", ok, detail, warning=missing_commit and ok))
     except Exception as exc:
         results.append(Result("health", False, f"{type(exc).__name__}: {exc}"))
 
@@ -105,15 +107,30 @@ def run_checks(
     farmaco_path = (
         f"/api/farmaci/{FARMACO}" if backend_only else f"/api/farmaco/{FARMACO}"
     )
-    checks = [("farmaco_api", farmaco_path)]
+    try:
+        status, _, body = get(farmaco_path)
+        data = _json(body)
+        has_payload = bool(data.get("id")) and bool(data.get("nome"))
+        ok = status == 200 and has_payload
+        detail = f"status={status}"
+        if status == 200 and not has_payload:
+            detail += " (payload JSON incompleto)"
+        results.append(Result("farmaco_api", ok, detail))
+    except Exception as exc:
+        results.append(Result("farmaco_api", False, f"{type(exc).__name__}: {exc}"))
+
     if not backend_only:
-        checks.append(("farmaco_page", f"/farmaco/{FARMACO}"))
-    for name, path in checks:
         try:
-            status, _, _ = get(path)
-            results.append(Result(name, status == 200, f"status={status}"))
+            status, _, body = get(f"/farmaco/{FARMACO}")
+            html = (body or b"").decode("utf-8", errors="replace").lower()
+            has_html = "<!doctype html" in html or "<html" in html
+            ok = status == 200 and has_html
+            detail = f"status={status}"
+            if status == 200 and not has_html:
+                detail += " (HTML non valido)"
+            results.append(Result("farmaco_page", ok, detail))
         except Exception as exc:
-            results.append(Result(name, False, f"{type(exc).__name__}: {exc}"))
+            results.append(Result("farmaco_page", False, f"{type(exc).__name__}: {exc}"))
 
     # 5. Request id on a normal response.
     try:

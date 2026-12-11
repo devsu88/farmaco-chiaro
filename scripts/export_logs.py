@@ -18,6 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from log_report import normalize_record, parse_lines, record_key  # noqa: E402
 
+DEFAULT_TIMEOUT = 120.0
+
 
 def build_command(
     since: str, limit: int, project: str = "", scope: str = ""
@@ -35,16 +37,23 @@ def export_logs(
     limit: int = 10000,
     project: str = "",
     scope: str = "",
+    timeout: float = DEFAULT_TIMEOUT,
     runner=subprocess.run,
 ) -> list[dict]:
     """Esegue `vercel logs` e restituisce gli eventi strutturati, senza duplicati."""
-    result = runner(
-        build_command(since, limit, project, scope),
-        capture_output=True,
-        text=True,
-        env=os.environ.copy(),
-        check=False,
-    )
+    try:
+        result = runner(
+            build_command(since, limit, project, scope),
+            capture_output=True,
+            text=True,
+            env=os.environ.copy(),
+            check=False,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            f"vercel logs ha superato il timeout di {timeout:g}s"
+        ) from exc
     if result.returncode != 0:
         raise RuntimeError(
             (result.stderr or "").strip()
@@ -114,6 +123,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--append", action="store_true", help="aggiunge al file")
     parser.add_argument("--project", default=os.getenv("VERCEL_PROJECT", ""))
     parser.add_argument("--scope", default=os.getenv("VERCEL_SCOPE", ""))
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_TIMEOUT,
+        help="timeout massimo in secondi per `vercel logs`",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -122,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
             limit=args.limit,
             project=args.project,
             scope=args.scope,
+            timeout=args.timeout,
         )
     except RuntimeError as exc:
         print(f"export fallito: {exc}", file=sys.stderr)

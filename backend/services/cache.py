@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app import config
@@ -110,7 +110,7 @@ def scrivi_semplificazione(testo: str, modello: str, risultato: dict) -> None:
         "versione": 1,
         "prompt_version": SIMPLIFY_PROMPT_VERSION,
         "modello": modello,
-        "creato_il": datetime.now(timezone.utc).isoformat(),
+        "creato_il": datetime.now(UTC).isoformat(),
         "input_hash": _hash(testo),
         "risultato": risultato,
     }

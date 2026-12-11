@@ -34,7 +34,7 @@ def recall_at_k(results: list[list], expected: list[dict], k: int = 5) -> float:
     if not expected:
         return 0.0
     hits = 0
-    for row, exp in zip(results, expected):
+    for row, exp in zip(results, expected, strict=True):
         if any(_matches(hit, exp) for hit in row[:k]):
             hits += 1
     return hits / len(expected)
@@ -44,7 +44,7 @@ def mrr(results: list[list], expected: list[dict]) -> float:
     if not expected:
         return 0.0
     total = 0.0
-    for row, exp in zip(results, expected):
+    for row, exp in zip(results, expected, strict=True):
         for rank, hit in enumerate(row, start=1):
             if _matches(hit, exp):
                 total += 1.0 / rank

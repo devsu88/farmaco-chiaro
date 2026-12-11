@@ -13,6 +13,8 @@ on:
       - "opencode.jsonc"
       - ".opencode/**"
       - "docs/ai-native/**"
+      - "backend/aifa_rag/**"
+      - "backend/data/scenari.json"
       - "backend/graph/**"
       - "backend/services/**"
       - "backend/app/llm.py"
@@ -21,6 +23,7 @@ on:
       - "backend/eval/**"
       - "backend/tests/test_safety_contract.py"
       - "backend/tests/data/golden_set.json"
+      - "frontend/src/lib/backend.ts"
       - "scripts/check_ai_native.py"
       - ".github/workflows/ai-native.yml"
   pull_request:
@@ -31,6 +34,8 @@ on:
       - "opencode.jsonc"
       - ".opencode/**"
       - "docs/ai-native/**"
+      - "backend/aifa_rag/**"
+      - "backend/data/scenari.json"
       - "backend/graph/**"
       - "backend/services/**"
       - "backend/app/llm.py"
@@ -39,6 +44,7 @@ on:
       - "backend/eval/**"
       - "backend/tests/test_safety_contract.py"
       - "backend/tests/data/golden_set.json"
+      - "frontend/src/lib/backend.ts"
       - "scripts/check_ai_native.py"
       - ".github/workflows/ai-native.yml"
   schedule:
@@ -48,10 +54,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ai-native-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   process:
     name: Process artifacts
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - name: Check AI-native artifacts
@@ -60,6 +71,7 @@ jobs:
   safety:
     name: Safety contract and golden set
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend

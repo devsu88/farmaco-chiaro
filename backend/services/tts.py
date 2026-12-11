@@ -221,8 +221,8 @@ def sintetizza(testo: str, voce: str | None = None) -> bytes:
             json=payload,
             timeout=TTS_TIMEOUT,
         )
-    except httpx.HTTPError:
-        raise TTSError("Servizio di sintesi vocale non raggiungibile")
+    except httpx.HTTPError as exc:
+        raise TTSError("Servizio di sintesi vocale non raggiungibile") from exc
 
     if risposta.status_code != 200:
         dettaglio = ""

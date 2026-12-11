@@ -40,7 +40,7 @@ class VectorStore:
         location: str,
         name: str = COLLECTION_NAME,
         api_key: str = "",
-    ) -> "VectorStore":
+    ) -> VectorStore:
         if not _is_url(location) and not Path(location).exists():
             raise FileNotFoundError(
                 f"indice assente in {location}: esegui prima `python -m aifa_rag.cli index`"

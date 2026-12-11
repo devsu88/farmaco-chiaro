@@ -134,7 +134,7 @@ def summarize(
         models[model]["prompt_tokens"] += prompt
         models[model]["completion_tokens"] += completion
         models[model]["total_tokens"] += total
-        if total == 0:
+        if total == 0 and event.get("cached") is not True:
             without_usage += 1
 
     token_totals = {

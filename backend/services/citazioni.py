@@ -26,7 +26,7 @@ def _bigrammi(testo: str) -> set[tuple[str, str]]:
         for parola in re.findall(r"[a-zA-ZÀ-ÿ]{4,}", testo.lower())
         if parola not in PAROLE_VUOTE
     ]
-    return set(zip(parole, parole[1:]))
+    return set(zip(parole, parole[1:], strict=False))
 
 
 def _frasi_con_offset(testo: str) -> list[tuple[int, int, str]]:
@@ -450,7 +450,7 @@ def arricchisci_fonti(
         return fonti
 
     da_aggiungere.sort(key=lambda item: item[0], reverse=True)
-    for punteggio, blocco, span in da_aggiungere:
+    for _punteggio, blocco, span in da_aggiungere:
         if len(fonti) >= max_fonti:
             break
         fonti.append(

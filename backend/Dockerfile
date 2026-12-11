@@ -4,7 +4,11 @@ WORKDIR /app
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    CACHE_DIR=/tmp/farmaco-chiaro-cache
+
+RUN addgroup --system app && \
+    adduser --system --ingroup app --home /nonexistent --no-create-home app
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
@@ -16,7 +20,12 @@ COPY graph ./graph
 COPY tools ./tools
 COPY data ./data
 
+RUN mkdir -p /tmp/farmaco-chiaro-cache && \
+    chown -R app:app /tmp/farmaco-chiaro-cache
+
 ENV PATH="/app/.venv/bin:$PATH"
+
+USER app
 
 EXPOSE 8000
 

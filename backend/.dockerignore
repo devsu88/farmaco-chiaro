@@ -8,7 +8,11 @@ __pycache__
 .ruff_cache
 tests
 eval
+src
 data/cache
+data/rag_quarantine.jsonl
+data/eval_report.json
+data/report.md
 data/rag/markdown
 data/rag/embeddings
 data/rag/text

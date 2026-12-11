@@ -108,7 +108,7 @@ class LeafletText:
     def body(self) -> str:
         return "\n".join(
             f"{PAGE_MARKER}{number}\n{page}\n"
-            for page, number in zip(self.pages, self.page_numbers)
+            for page, number in zip(self.pages, self.page_numbers, strict=True)
         )
 
 

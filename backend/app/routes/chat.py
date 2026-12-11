@@ -33,11 +33,11 @@ def chat(req: ChatRequest, request: Request) -> ChatResponse:
     """Risponde a una domanda sul farmaco citando i blocchi del foglio."""
     try:
         farmaci.require(req.farmaco_id)
-    except KeyError:
+    except KeyError as exc:
         raise HTTPException(
             status_code=404,
             detail=f"Farmaco non trovato: {req.farmaco_id}",
-        )
+        ) from exc
 
     sessione_id = req.sessione_id or str(uuid.uuid4())
 
@@ -79,7 +79,7 @@ def chat(req: ChatRequest, request: Request) -> ChatResponse:
             farmaco_id=req.farmaco_id,
             sessione_id=sessione_id,
         )
-    except ChatProviderError:
+    except ChatProviderError as exc:
         logger.warning("Provider chat non disponibile per farmaco=%s", req.farmaco_id)
         log_event(request, "chat_failed", farmaco_id=req.farmaco_id)
         raise HTTPException(
@@ -88,8 +88,8 @@ def chat(req: ChatRequest, request: Request) -> ChatResponse:
                 "Servizio chat non disponibile al momento. Consulta il foglio "
                 "illustrativo originale o riprova tra poco."
             ),
-        )
-    except Exception:
+        ) from exc
+    except Exception as exc:
         logger.exception("Errore nella chat per farmaco=%s", req.farmaco_id)
         log_event(request, "chat_failed", farmaco_id=req.farmaco_id)
         raise HTTPException(
@@ -98,7 +98,7 @@ def chat(req: ChatRequest, request: Request) -> ChatResponse:
                 "Servizio chat non disponibile al momento. Consulta il foglio "
                 "illustrativo originale o riprova tra poco."
             ),
-        )
+        ) from exc
 
     usage = result.get("usage") or {}
     log_event(

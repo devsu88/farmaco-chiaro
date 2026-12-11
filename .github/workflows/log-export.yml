@@ -14,18 +14,21 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: log-export
+  cancel-in-progress: false
+
 jobs:
   export:
     name: Export e report
     runs-on: ubuntu-latest
-    env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_PROJECT: ${{ secrets.VERCEL_PROJECT || 'farmaco-chiaro' }}
-      VERCEL_SCOPE: ${{ secrets.VERCEL_SCOPE }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Check Vercel token
         id: token
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           if [ -z "$VERCEL_TOKEN" ]; then
             echo "::warning::VERCEL_TOKEN non configurato: export saltato"
@@ -33,9 +36,13 @@ jobs:
           fi
       - name: Install Vercel CLI
         if: steps.token.outputs.skip != 'true'
-        run: npm install --global vercel@latest
+        run: npm install --global vercel@65.12.1
       - name: Export last 50 minutes
         if: steps.token.outputs.skip != 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT: ${{ secrets.VERCEL_PROJECT || 'farmaco-chiaro' }}
+          VERCEL_SCOPE: ${{ secrets.VERCEL_SCOPE }}
         run: python3 scripts/export_logs.py --since 50m --output logs.jsonl
       - name: Report
         if: steps.token.outputs.skip != 'true'

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -97,3 +98,17 @@ def test_write_events_append_non_duplica(tmp_path):
     assert export.write_events(primo, path, append=False) == 1
     assert export.write_events(secondo, path, append=True) == 1
     assert len(path.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_export_passa_timeout_al_runner():
+    runner = _runner(stdout="")
+    export.export_logs(timeout=30.0, runner=runner)
+    assert runner.kwargs["timeout"] == 30.0
+
+
+def test_export_timeout_tradotto_in_runtime_error():
+    def timeout_runner(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=kwargs["timeout"])
+
+    with pytest.raises(RuntimeError, match="timeout"):
+        export.export_logs(timeout=5.0, runner=timeout_runner)

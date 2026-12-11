@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 import subprocess
 import time
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
-from typing import Iterable
 
 import httpx
 
@@ -18,7 +18,7 @@ TIMEOUT = 120
 BACKOFF_BASE = 0.5
 
 
-class FetchStatus(str, Enum):
+class FetchStatus(StrEnum):
     OK = "ok"
     SKIPPED = "skipped"
     NOT_FOUND = "not_found"

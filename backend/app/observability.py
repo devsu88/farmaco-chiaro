@@ -73,7 +73,7 @@ def extract_client_ip_from_headers(
 
 def _hash_ip(ip: str) -> str:
     salt = config.LOG_HASH_SALT or _RUNTIME_SALT
-    return hashlib.sha256(f"{salt}:{ip or 'unknown'}".encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256(f"{salt}:{ip or 'unknown'}".encode()).hexdigest()[:12]
 
 
 def client_hash(request: Request) -> str:

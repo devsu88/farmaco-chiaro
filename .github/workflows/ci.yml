@@ -4,10 +4,18 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   process:
     name: Process artifacts
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - name: Check AI-native artifacts
@@ -15,6 +23,7 @@ jobs:
 
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
@@ -26,10 +35,11 @@ jobs:
       - name: Test
         run: uv run pytest -q
       - name: Lint
-        run: uv run ruff check .
+        run: uv run ruff check . ../scripts
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
@@ -42,6 +52,10 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Installa dipendenze
         run: npm ci
+      - name: Test
+        run: npm test
+      - name: Typecheck
+        run: npx tsc --noEmit
       - name: Lint
         run: npm run lint
       - name: Build

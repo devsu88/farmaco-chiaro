@@ -117,8 +117,10 @@ def _reject_large_body(request: Request) -> None:
         return
     try:
         length = int(raw)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Header Content-Length non valido")
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400, detail="Header Content-Length non valido"
+        ) from exc
     if length < 0:
         raise HTTPException(status_code=400, detail="Header Content-Length non valido")
     if length > config.MAX_REQUEST_BYTES:

@@ -25,7 +25,7 @@ def tts(req: TTSRequest, request: Request) -> Response:
             voce=req.voce,
             status=exc.status_code,
         )
-        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
     log_event(request, "tts_completed", chars=len(req.testo), voce=req.voce)
 

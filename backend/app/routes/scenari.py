@@ -30,4 +30,4 @@ def post_scenario(scenario_id: ScenarioId, req: ScenarioRequest) -> dict:
         return risolvi_scenario(scenario_id, req.farmaco_id)
     except KeyError as exc:
         detail = exc.args[0] if exc.args else "Risorsa non trovata"
-        raise HTTPException(status_code=404, detail=str(detail))
+        raise HTTPException(status_code=404, detail=str(detail)) from exc

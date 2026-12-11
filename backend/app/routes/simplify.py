@@ -39,11 +39,11 @@ def simplify(req: SimplifyRequest, request: Request) -> dict:
     else:
         try:
             testo = testo_da_documento(req.farmaco_id, req.sezione)
-        except KeyError:
+        except KeyError as exc:
             raise HTTPException(
                 status_code=404,
                 detail=f"Farmaco non trovato: {req.farmaco_id}",
-            )
+            ) from exc
         if not testo:
             raise HTTPException(
                 status_code=404,

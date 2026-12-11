@@ -39,7 +39,7 @@ STOPWORDS = {
     "a", "al", "alla", "alle", "allo", "ai", "agli", "le", "la", "lo", "gli",
     "i", "e", "o", "un", "uno", "una", "di", "da", "del", "della", "delle",
     "dello", "dei", "degli", "in", "con", "su", "per", "tra", "fra", "che",
-    "se", "e", "è", "era", "sono", "si", "sì", "no", "mi", "ti", "ci", "vi",
+    "se", "è", "era", "sono", "si", "sì", "no", "mi", "ti", "ci", "vi",
     "posso", "devo", "quale", "come", "quando", "dove", "perche", "perché",
     "il", "questo", "questa", "quello", "quella", "cosa", "fare", "prendere",
     "medicinale", "farmaco", "foglietto", "illustrativo",

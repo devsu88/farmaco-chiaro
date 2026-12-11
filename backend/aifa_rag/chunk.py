@@ -12,9 +12,9 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterable
 
 from aifa_rag import config
 from aifa_rag.markdown import SUBSECTION_PATTERNS

@@ -52,8 +52,39 @@ def test_summarize_latenza_status_e_token():
         "completion_tokens": 10,
         "total_tokens": 25,
     }
-    assert summary["events_without_usage"] == 1
+    assert summary["events_without_usage"] == 0
     assert summary["estimated_cost_usd"] == 0.000075
+
+
+def test_events_without_usage_esclude_cache_hit_ma_conta_uncached_senza_token():
+    events = [
+        {
+            "event": "simplify_completed",
+            "model": "model-a",
+            "cached": True,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+        },
+        {
+            "event": "simplify_completed",
+            "model": "model-a",
+            "cached": False,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+        },
+        {
+            "event": "chat_completed",
+            "model": "model-a",
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+        },
+    ]
+    summary = report.summarize(events)
+    assert summary["cache_hits"] == 1
+    assert summary["events_without_usage"] == 2
 
 
 def test_soglie():

@@ -24,11 +24,11 @@ test:
 	cd frontend && npm run lint
 
 lint:
-	cd backend && uv run ruff check .
+	cd backend && uv run ruff check . ../scripts
 	cd frontend && npx eslint src
 
 check: test
-	cd backend && uv run ruff check .
+	cd backend && uv run ruff check . ../scripts
 	cd frontend && npm run build
 	python3 scripts/check_ai_native.py
 

@@ -6,11 +6,25 @@
   "permissions": [
     // Secrets never enter the model context.
     { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "**/*.env", "effect": "deny" },
     { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    { "action": "read", "resource": "**/*.env.*", "effect": "deny" },
     { "action": "read", "resource": "*.env.example", "effect": "allow" },
+    { "action": "read", "resource": "**/*.env.example", "effect": "allow" },
+    { "action": "read", "resource": "*.pem", "effect": "deny" },
+    { "action": "read", "resource": "**/*.pem", "effect": "deny" },
+    { "action": "read", "resource": "*.key", "effect": "deny" },
+    { "action": "read", "resource": "**/*.key", "effect": "deny" },
     { "action": "edit", "resource": "*.env", "effect": "deny" },
+    { "action": "edit", "resource": "**/*.env", "effect": "deny" },
     { "action": "edit", "resource": "*.env.*", "effect": "deny" },
+    { "action": "edit", "resource": "**/*.env.*", "effect": "deny" },
     { "action": "edit", "resource": "*.env.example", "effect": "allow" },
+    { "action": "edit", "resource": "**/*.env.example", "effect": "allow" },
+    { "action": "edit", "resource": "*.pem", "effect": "deny" },
+    { "action": "edit", "resource": "**/*.pem", "effect": "deny" },
+    { "action": "edit", "resource": "*.key", "effect": "deny" },
+    { "action": "edit", "resource": "**/*.key", "effect": "deny" },
 
     // Generated runtime artifacts are rebuilt with `make dataset`, not edited.
     { "action": "edit", "resource": "backend/data/rag/chunks.jsonl", "effect": "deny" },
@@ -18,27 +32,34 @@
     { "action": "edit", "resource": "backend/data/rag/documento.jsonl", "effect": "deny" },
     { "action": "edit", "resource": "backend/data/rag/farmaci.json", "effect": "deny" },
     { "action": "edit", "resource": "backend/data/rag/index_meta.json", "effect": "deny" },
-    { "action": "edit", "resource": "backend/data/cache/*", "effect": "deny" },
-    { "action": "edit", "resource": "frontend/.next/*", "effect": "deny" },
+    { "action": "edit", "resource": "backend/data/rag_quarantine.jsonl", "effect": "deny" },
+    { "action": "edit", "resource": "backend/data/cache/**", "effect": "deny" },
+    { "action": "edit", "resource": "frontend/.next/**", "effect": "deny" },
+    { "action": "edit", "resource": "**/node_modules/**", "effect": "deny" },
     { "action": "edit", "resource": "*node_modules*", "effect": "deny" },
 
     // Tests, the eval set and curated safety copy are contracts: changing them
     // needs a human decision, not a silent edit to make a check pass.
-    { "action": "edit", "resource": "backend/tests/*", "effect": "ask" },
-    { "action": "edit", "resource": "backend/eval/*", "effect": "ask" },
+    { "action": "edit", "resource": "backend/tests/**", "effect": "ask" },
+    { "action": "edit", "resource": "backend/eval/**", "effect": "ask" },
     { "action": "edit", "resource": "backend/data/scenari.json", "effect": "ask" },
+    { "action": "edit", "resource": "frontend/src/**/*.test.*", "effect": "ask" },
 
     // Human gates. `ask` pauses; `deny` is reserved for destructive actions.
+    { "action": "shell", "resource": "git push", "effect": "ask" },
     { "action": "shell", "resource": "git push *", "effect": "ask" },
-    { "action": "shell", "resource": "git push --force*", "effect": "deny" },
+    { "action": "shell", "resource": "git push*--force*", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -f*", "effect": "deny" },
     { "action": "shell", "resource": "git reset --hard*", "effect": "ask" },
     { "action": "shell", "resource": "git clean *", "effect": "ask" },
     { "action": "shell", "resource": "vercel --prod*", "effect": "ask" },
+    { "action": "shell", "resource": "vercel *--prod*", "effect": "ask" },
     { "action": "shell", "resource": "vercel deploy --prod*", "effect": "ask" },
     { "action": "shell", "resource": "vercel rollback*", "effect": "ask" },
     { "action": "shell", "resource": "make index*", "effect": "ask" },
     { "action": "shell", "resource": "uv run python -m aifa_rag.cli index*", "effect": "ask" },
+    { "action": "shell", "resource": "rm -r *", "effect": "ask" },
     { "action": "shell", "resource": "rm -rf *", "effect": "ask" },
-    { "action": "shell", "resource": "docker compose down -v*", "effect": "ask" }
+    { "action": "shell", "resource": "docker compose down*-v*", "effect": "ask" }
   ]
 }

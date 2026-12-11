@@ -48,8 +48,10 @@ def get_documento(farmaco_id: FarmacoId) -> dict:
     """Restituisce il foglio illustrativo completo, sezionato e citabile."""
     try:
         risultato = documento_farmaco(farmaco_id)
-    except KeyError:
-        raise HTTPException(status_code=404, detail=f"Farmaco {farmaco_id} non trovato")
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404, detail=f"Farmaco {farmaco_id} non trovato"
+        ) from exc
 
     if not risultato["sezioni"]:
         raise HTTPException(
@@ -64,8 +66,10 @@ def get_guida(farmaco_id: FarmacoId) -> dict:
     """Percorso guidato in quattro schermate, estratto dal foglio."""
     try:
         return guida_farmaco(farmaco_id)
-    except KeyError:
-        raise HTTPException(status_code=404, detail=f"Farmaco {farmaco_id} non trovato")
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404, detail=f"Farmaco {farmaco_id} non trovato"
+        ) from exc
 
 
 @router.get("/farmaci/{farmaco_id}/scheda", response_model=SchedaResponse)
@@ -73,5 +77,7 @@ def get_scheda(farmaco_id: FarmacoId) -> dict:
     """Scheda condivisibile per un familiare o un caregiver."""
     try:
         return scheda_farmaco(farmaco_id)
-    except KeyError:
-        raise HTTPException(status_code=404, detail=f"Farmaco {farmaco_id} non trovato")
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404, detail=f"Farmaco {farmaco_id} non trovato"
+        ) from exc
