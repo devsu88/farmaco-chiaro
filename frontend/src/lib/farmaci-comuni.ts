@@ -15,6 +15,5 @@ export const FARMACI_COMUNI: FarmacoComune[] = [
 ]
 
 // Numero di farmaci unici nel catalogo (drug_id distinti in
-// backend/data/rag/sections.jsonl alla build 2026-11-14). Si aggiorna
-// manualmente insieme ai dati del catalogo.
-export const TOTALE_FARMACI = 454
+// backend/data/rag/index_meta.json). Si aggiorna insieme ai dati del catalogo.
+export const TOTALE_FARMACI = 621

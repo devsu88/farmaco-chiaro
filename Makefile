@@ -20,6 +20,7 @@ eval:
 
 test:
 	cd backend && uv run pytest -q
+	cd frontend && npm test
 	cd frontend && npm run lint
 
 lint:

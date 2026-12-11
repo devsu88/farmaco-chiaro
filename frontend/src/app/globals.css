@@ -14,25 +14,129 @@
   }
 }
 
-@layer utilities {
-  .prose {
-    @apply text-gray-800;
-  }
-  .prose p {
-    @apply mb-3 leading-relaxed;
-  }
-  .prose ul {
-    @apply list-disc pl-5 mb-3 space-y-1;
-  }
+/* Preferenze globali di leggibilità (A- / A / A+) */
+html[data-fc-font="grande"] {
+  font-size: 112.5%;
+}
+html[data-fc-font="molto-grande"] {
+  font-size: 125%;
+}
+
+/* Modalità Alto Contrasto globale (WCAG AAA: giallo su nero) */
+html[data-fc-contrast="high"],
+html[data-fc-contrast="high"] body {
+  background-color: #000000 !important;
+  color: #fef9c3 !important;
+}
+
+html[data-fc-contrast="high"] header,
+html[data-fc-contrast="high"] main,
+html[data-fc-contrast="high"] section,
+html[data-fc-contrast="high"] footer,
+html[data-fc-contrast="high"] [role="dialog"],
+html[data-fc-contrast="high"] [role="menu"],
+html[data-fc-contrast="high"] [role="listbox"] {
+  background-color: #000000 !important;
+  color: #fef9c3 !important;
+  border-color: #fde047 !important;
+}
+
+html[data-fc-contrast="high"] .bg-\[\#fbfcfe\],
+html[data-fc-contrast="high"] .bg-white,
+html[data-fc-contrast="high"] .bg-gray-50,
+html[data-fc-contrast="high"] .bg-gray-100,
+html[data-fc-contrast="high"] .bg-blue-50,
+html[data-fc-contrast="high"] .bg-amber-50,
+html[data-fc-contrast="high"] .bg-green-50 {
+  background-color: #000000 !important;
+  color: #fef9c3 !important;
+  border-color: #fde047 !important;
+}
+
+html[data-fc-contrast="high"] a,
+html[data-fc-contrast="high"] button,
+html[data-fc-contrast="high"] summary,
+html[data-fc-contrast="high"] input,
+html[data-fc-contrast="high"] p,
+html[data-fc-contrast="high"] span,
+html[data-fc-contrast="high"] li,
+html[data-fc-contrast="high"] dt,
+html[data-fc-contrast="high"] dd,
+html[data-fc-contrast="high"] h1,
+html[data-fc-contrast="high"] h2,
+html[data-fc-contrast="high"] h3,
+html[data-fc-contrast="high"] h4 {
+  color: #fef9c3 !important;
+  border-color: #fde047 !important;
+}
+
+html[data-fc-contrast="high"] input {
+  background-color: #111111 !important;
+}
+
+html[data-fc-contrast="high"] button.bg-gray-900,
+html[data-fc-contrast="high"] button.bg-blue-600,
+html[data-fc-contrast="high"] button.bg-blue-700,
+html[data-fc-contrast="high"] button.bg-blue-800,
+html[data-fc-contrast="high"] button.bg-green-700,
+html[data-fc-contrast="high"] button.bg-red-700,
+html[data-fc-contrast="high"] a.bg-blue-600,
+html[data-fc-contrast="high"] a.bg-blue-700,
+html[data-fc-contrast="high"] a.bg-green-700,
+html[data-fc-contrast="high"] a.bg-red-700,
+html[data-fc-contrast="high"] button.bg-yellow-300,
+html[data-fc-contrast="high"] a.bg-yellow-300,
+html[data-fc-contrast="high"] button.hover\:bg-yellow-300:hover,
+html[data-fc-contrast="high"] a.hover\:bg-yellow-300:hover {
+  background-color: #fde047 !important;
+  color: #000000 !important;
+}
+
+html[data-fc-contrast="high"] button.bg-gray-900 *,
+html[data-fc-contrast="high"] button.bg-blue-600 *,
+html[data-fc-contrast="high"] button.bg-blue-700 *,
+html[data-fc-contrast="high"] button.bg-blue-800 *,
+html[data-fc-contrast="high"] button.bg-green-700 *,
+html[data-fc-contrast="high"] button.bg-red-700 *,
+html[data-fc-contrast="high"] a.bg-blue-600 *,
+html[data-fc-contrast="high"] a.bg-blue-700 *,
+html[data-fc-contrast="high"] a.bg-green-700 *,
+html[data-fc-contrast="high"] a.bg-red-700 *,
+html[data-fc-contrast="high"] button.bg-yellow-300 *,
+html[data-fc-contrast="high"] a.bg-yellow-300 *,
+html[data-fc-contrast="high"] button.hover\:bg-yellow-300:hover *,
+html[data-fc-contrast="high"] a.hover\:bg-yellow-300:hover * {
+  color: #000000 !important;
+}
+
+html[data-fc-contrast="high"] mark {
+  background-color: #fde047 !important;
+  color: #000000 !important;
 }
 
 @keyframes fc-flash {
-  from { background-color: rgba(254, 240, 138, 0.9); }
-  to   { background-color: transparent; }
+  0% { background-color: rgba(254, 240, 138, 0.95); }
+  100% { background-color: rgba(254, 252, 232, 1); }
 }
 .fc-flash { animation: fc-flash 1.5s ease-out 1; }
 
 @media (prefers-reduced-motion: reduce) {
   .fc-flash { animation: none; }
   .animate-pulse { animation: none; }
+  .animate-spin { animation: none; }
+  html { scroll-behavior: auto !important; }
+}
+
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 11pt !important;
+  }
 }

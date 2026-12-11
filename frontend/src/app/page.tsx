@@ -1,8 +1,10 @@
 "use client"
 
+import Link from "next/link"
 import { useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
 import { SearchBar } from "@/components/SearchBar"
+import { AccessibilitaBar } from "@/components/AccessibilitaBar"
 import {
   IconaBookOpen,
   IconaCheckCircle,
@@ -10,7 +12,6 @@ import {
   IconaInfo,
   IconaX,
 } from "@/components/Icone"
-import { api } from "@/lib/api"
 import { FARMACI_COMUNI, TOTALE_FARMACI } from "@/lib/farmaci-comuni"
 import {
   aggiungiRicercaRecente,
@@ -24,21 +25,21 @@ import {
 const FUNZIONI = [
   {
     icona: IconaBookOpen,
-    coloreIcona: "text-blue-600",
+    coloreIcona: "text-blue-700",
     titolo: "Trova",
-    descrizione: "Ricerca per nome o sintomo",
+    descrizione: "Ricerca per nome, principio attivo o sintomo",
   },
   {
     icona: IconaCheckCircle,
     coloreIcona: "text-green-700",
     titolo: "Leggi",
-    descrizione: "Solo l'essenziale, già verificato",
+    descrizione: "Versione semplice con fonti AIFA citate",
   },
   {
     icona: IconaHeadphones,
-    coloreIcona: "text-blue-600",
+    coloreIcona: "text-blue-700",
     titolo: "Ascolta",
-    descrizione: "Audio e chat con fonti",
+    descrizione: "Lettura audio e chat con rimando al foglio",
   },
 ]
 
@@ -53,47 +54,36 @@ export default function Home() {
     getRicercheRecentiServerSnapshot
   )
 
-  const ricordaFarmaco = (id: string) => {
-    const comune = FARMACI_COMUNI.find((farmaco) => farmaco.id === id)
-    if (comune) {
-      aggiungiRicercaRecente(comune)
-      return
+  const apriFarmaco = (id: string, nome?: string) => {
+    const etichetta =
+      nome?.trim() || FARMACI_COMUNI.find((farmaco) => farmaco.id === id)?.nome
+    if (etichetta) {
+      aggiungiRicercaRecente({ id, nome: etichetta })
     }
-
-    // Dalla ricerca arriva solo l'id: il nome serve come etichetta della voce.
-    // Se la richiesta fallisce, la navigazione resta senza cronologia.
-    void api
-      .getFarmaco(id)
-      .then((farmaco) => aggiungiRicercaRecente({ id, nome: farmaco.nome }))
-      .catch(() => undefined)
-  }
-
-  const apriFarmaco = (id: string) => {
-    ricordaFarmaco(id)
     router.push(`/farmaco/${id}`)
   }
 
-  const apriRicercaRecente = (ricerca: RicercaRecente) => {
+  const ricordaRicerca = (ricerca: RicercaRecente) => {
     aggiungiRicercaRecente(ricerca)
-    router.push(`/farmaco/${ricerca.id}`)
   }
 
   return (
     <div className="min-h-screen bg-[#fbfcfe]">
       <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
-          <p className="text-sm font-semibold tracking-wider text-slate-900">
-            FARMACO<span className="text-blue-600">CHIARO</span>
-          </p>
-          <p className="text-right text-[10px] uppercase tracking-wider text-slate-500">
-            Fogli illustrativi AIFA
-          </p>
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div>
+            <p className="text-base font-bold tracking-wider text-slate-900">
+              FARMACO<span className="text-blue-700">CHIARO</span>
+            </p>
+            <p className="text-sm text-slate-600">Fogli illustrativi AIFA</p>
+          </div>
+          <AccessibilitaBar />
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 py-6">
-        <div className="border-l-2 border-blue-600 pl-3">
-          <h1 className="text-lg font-semibold text-slate-900">
+      <main id="contenuto-principale" className="mx-auto max-w-4xl px-4 py-6">
+        <div className="border-l-4 border-blue-700 pl-3.5">
+          <h1 className="text-xl font-bold text-slate-900 leading-snug">
             Il foglio illustrativo, spiegato in modo facile da leggere
           </h1>
         </div>
@@ -105,84 +95,88 @@ export default function Home() {
           />
         </div>
 
-        <div className="mx-auto mt-3">
-          <div className="flex items-center gap-2 border border-gray-200 border-l-[3px] border-l-blue-600 bg-gray-50 p-3">
-            <IconaBookOpen size={15} className="shrink-0 text-blue-600" />
-            <p className="text-sm text-gray-700">
+        <div className="mx-auto mt-4">
+          <div className="flex items-start gap-2.5 border border-gray-200 border-l-4 border-l-blue-700 bg-gray-50 p-3.5 rounded-r-md">
+            <IconaBookOpen
+              size={18}
+              className="mt-0.5 shrink-0 text-blue-700"
+            />
+            <p className="text-sm text-gray-800 leading-relaxed">
               <strong className="font-semibold text-gray-900">
-                {TOTALE_FARMACI} farmaci
+                {TOTALE_FARMACI} fogli illustrativi ufficiali AIFA
               </strong>{" "}
-              già spiegati in modo semplice, con le fonti AIFA verificate.
+              consultabili con linguaggio semplice e fonti citate.
             </p>
           </div>
-          <p className="mt-2 flex items-center gap-1 text-[10px] text-gray-500">
-            <IconaInfo size={11} className="shrink-0" />
+          <p className="mt-2 flex items-center gap-1.5 text-sm text-gray-600">
+            <IconaInfo size={15} className="shrink-0" />
             Il catalogo è in aggiornamento: nuovi farmaci vengono aggiunti man
             mano.
           </p>
         </div>
 
-        <p className="mt-6 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-          Più consultati
-        </p>
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
-          {FARMACI_COMUNI.map((farmaco) => (
-            <button
-              key={farmaco.id}
-              type="button"
-              onClick={() => apriFarmaco(farmaco.id)}
-              className="rounded-sm border-b border-blue-600 pb-0.5 text-sm text-blue-800 transition-colors hover:border-blue-800 hover:text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              {farmaco.nome}
-            </button>
-          ))}
-        </div>
+        <section aria-labelledby="titolo-piu-consultati" className="mt-6">
+          <h2
+            id="titolo-piu-consultati"
+            className="text-sm font-semibold uppercase tracking-wider text-slate-700"
+          >
+            Più consultati
+          </h2>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {FARMACI_COMUNI.map((farmaco) => (
+              <Link
+                key={farmaco.id}
+                href={`/farmaco/${farmaco.id}`}
+                onClick={() => ricordaRicerca(farmaco)}
+                className="inline-flex min-h-[44px] items-center rounded-md border border-blue-200 bg-white px-3.5 py-2 text-sm font-medium text-blue-800 transition-colors hover:border-blue-600 hover:bg-blue-50 hover:text-blue-950 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                {farmaco.nome}
+              </Link>
+            ))}
+          </div>
+        </section>
 
         {ricercheRecenti.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-1 text-xs text-slate-500">
-            <IconaInfo size={12} className="shrink-0 text-slate-400" />
+          <section
+            aria-label="Le tue ricerche recenti"
+            className="mt-5 flex flex-wrap items-center gap-2 text-sm text-slate-700"
+          >
+            <IconaInfo size={15} className="shrink-0 text-slate-600" />
             <span>Le tue ricerche recenti:</span>
-            {ricercheRecenti.map((ricerca, indice) => (
-              <span key={ricerca.id} className="inline-flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => apriRicercaRecente(ricerca)}
-                  title={`Apri ${ricerca.nome}`}
-                  className="rounded-sm font-semibold text-slate-700 underline decoration-slate-300 underline-offset-2 hover:text-blue-800 hover:decoration-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  {ricerca.nome}
-                </button>
-                {indice < ricercheRecenti.length - 1 && (
-                  <span aria-hidden="true">·</span>
-                )}
-              </span>
+            {ricercheRecenti.map((ricerca) => (
+              <Link
+                key={ricerca.id}
+                href={`/farmaco/${ricerca.id}`}
+                onClick={() => ricordaRicerca(ricerca)}
+                title={`Apri ${ricerca.nome}`}
+                className="inline-flex min-h-[44px] items-center rounded-md border border-gray-200 bg-white px-3 py-1.5 font-semibold text-slate-800 hover:border-blue-600 hover:text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                {ricerca.nome}
+              </Link>
             ))}
-            <span className="text-slate-500">(solo sul tuo dispositivo)</span>
+            <span className="text-slate-600">(solo sul tuo dispositivo)</span>
             <button
               type="button"
               onClick={cancellaRicercheRecenti}
               aria-label="Cancella le ricerche recenti"
               title="Cancella le ricerche recenti"
-              className="rounded p-1 text-slate-400 transition-colors hover:bg-gray-100 hover:text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-gray-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
-              <IconaX size={16} />
+              <IconaX size={18} />
             </button>
-          </div>
+          </section>
         )}
 
-        <ul className="mt-8 grid grid-cols-3 border-t border-gray-200">
+        <ul className="mt-8 grid grid-cols-1 sm:grid-cols-3 border-t border-gray-200 divide-y sm:divide-y-0 sm:divide-x divide-gray-200">
           {FUNZIONI.map((funzione) => {
             const Icona = funzione.icona
             return (
-              <li
-                key={funzione.titolo}
-                className="border-r border-gray-200 px-2.5 py-3 last:border-r-0"
-              >
-                <Icona size={16} className={funzione.coloreIcona} />
-                <p className="mt-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-900">
+              <li key={funzione.titolo} className="px-3 py-4">
+                <Icona size={18} className={funzione.coloreIcona} />
+                <p className="mt-2 text-sm font-semibold uppercase tracking-wider text-slate-900">
                   {funzione.titolo}
                 </p>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-sm text-slate-700 leading-relaxed">
                   {funzione.descrizione}
                 </p>
               </li>
@@ -192,9 +186,9 @@ export default function Home() {
       </main>
 
       <footer className="mx-auto max-w-4xl px-4 pb-8">
-        <p className="text-xs text-slate-500">
+        <p className="text-sm text-slate-600">
           Fonte ufficiale: fogli illustrativi AIFA · Non sostituisce il parere
-          del medico o del farmacista
+          del medico o del farmacista.
         </p>
       </footer>
     </div>

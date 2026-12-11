@@ -7,19 +7,16 @@ interface ToastProps {
   onChiuso: () => void
 }
 
-const DURATA_MS = 3000
+const DURATA_MS = 6000
 
 export function Toast({ messaggio, onChiuso }: ToastProps) {
   const [visibile, setVisibile] = useState(false)
-  // Il timer non deve ripartire quando il genitore si ri-renderizza con una
-  // nuova funzione: leggiamo sempre l'ultima `onChiuso` da un ref.
   const onChiusoRef = useRef(onChiuso)
 
   useEffect(() => {
     onChiusoRef.current = onChiuso
   }, [onChiuso])
 
-  // Montato a opacity-0: il frame successivo attiva il fade-in.
   useEffect(() => {
     const frame = requestAnimationFrame(() => setVisibile(true))
     return () => cancelAnimationFrame(frame)
@@ -33,11 +30,20 @@ export function Toast({ messaggio, onChiuso }: ToastProps) {
   return (
     <div
       role="status"
-      className={`fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-lg bg-gray-900 px-4 py-2.5 text-sm text-white shadow-lg transition-opacity duration-200 ${
+      aria-live="polite"
+      className={`fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-lg bg-gray-900 px-4 py-3 text-sm font-medium text-white shadow-lg transition-opacity duration-200 ${
         visibile ? "opacity-100" : "opacity-0"
       }`}
     >
-      {messaggio}
+      <span>{messaggio}</span>
+      <button
+        type="button"
+        onClick={() => onChiusoRef.current()}
+        aria-label="Chiudi notifica"
+        className="min-h-[36px] rounded px-2 py-1 text-xs font-semibold text-gray-200 hover:bg-gray-800 hover:text-white focus:outline-none focus:ring-2 focus:ring-white"
+      >
+        Chiudi
+      </button>
     </div>
   )
 }

@@ -131,10 +131,14 @@ export interface SchedaResponse {
 }
 
 async function fetchJSON<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers)
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json")
+  }
   const res = await fetch(input, {
-    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
     cache: "no-store",
     ...init,
+    headers,
   })
 
   if (!res.ok) {
@@ -157,51 +161,62 @@ async function fetchJSON<T>(input: RequestInfo | URL, init?: RequestInit): Promi
 }
 
 export const api = {
-  getFarmaco: (id: string): Promise<FarmacoDetail> =>
-    fetchJSON(`/api/farmaco/${encodeURIComponent(id)}`),
+  getFarmaco: (id: string, signal?: AbortSignal): Promise<FarmacoDetail> =>
+    fetchJSON(`/api/farmaco/${encodeURIComponent(id)}`, { signal }),
 
-  getDocumento: (id: string): Promise<DocumentoResponse> =>
-    fetchJSON(`/api/farmaco/${encodeURIComponent(id)}/documento`),
+  getDocumento: (id: string, signal?: AbortSignal): Promise<DocumentoResponse> =>
+    fetchJSON(`/api/farmaco/${encodeURIComponent(id)}/documento`, { signal }),
 
-  search: (q: string): Promise<SearchResponse> =>
-    fetchJSON(`/api/search?q=${encodeURIComponent(q)}`),
+  search: (q: string, signal?: AbortSignal): Promise<SearchResponse> =>
+    fetchJSON(`/api/search?q=${encodeURIComponent(q)}`, { signal }),
 
-  simplify: (body: {
-    farmaco_id: string
-    sezione?: string
-    testo?: string
-    forza?: boolean
-  }): Promise<SimplifyResponse> =>
+  simplify: (
+    body: {
+      farmaco_id: string
+      sezione?: string
+      testo?: string
+      forza?: boolean
+    },
+    signal?: AbortSignal
+  ): Promise<SimplifyResponse> =>
     fetchJSON("/api/simplify", {
       method: "POST",
       body: JSON.stringify(body),
+      signal,
     }),
 
-  chat: (body: {
-    farmaco_id: string
-    messaggio: string
-    storico: { ruolo: string; testo: string }[]
-    sessione_id?: string
-  }): Promise<ChatResponse> =>
+  chat: (
+    body: {
+      farmaco_id: string
+      messaggio: string
+      storico: { ruolo: string; testo: string }[]
+      sessione_id?: string
+    },
+    signal?: AbortSignal
+  ): Promise<ChatResponse> =>
     fetchJSON("/api/chat", {
       method: "POST",
       body: JSON.stringify(body),
+      signal,
     }),
 
-  getGuida: (id: string): Promise<GuidaResponse> =>
-    fetchJSON(`/api/farmaco/${encodeURIComponent(id)}/guida`),
+  getGuida: (id: string, signal?: AbortSignal): Promise<GuidaResponse> =>
+    fetchJSON(`/api/farmaco/${encodeURIComponent(id)}/guida`, { signal }),
 
-  getScheda: (id: string): Promise<SchedaResponse> =>
-    fetchJSON(`/api/farmaco/${encodeURIComponent(id)}/scheda`),
+  getScheda: (id: string, signal?: AbortSignal): Promise<SchedaResponse> =>
+    fetchJSON(`/api/farmaco/${encodeURIComponent(id)}/scheda`, { signal }),
 
-  getScenari: (): Promise<ScenariResponse> => fetchJSON("/api/scenari"),
+  getScenari: (signal?: AbortSignal): Promise<ScenariResponse> =>
+    fetchJSON("/api/scenari", { signal }),
 
   risolviScenario: (
     scenarioId: string,
-    farmacoId: string
+    farmacoId: string,
+    signal?: AbortSignal
   ): Promise<ScenarioResponse> =>
     fetchJSON(`/api/scenari/${encodeURIComponent(scenarioId)}`, {
       method: "POST",
       body: JSON.stringify({ farmaco_id: farmacoId }),
+      signal,
     }),
 }

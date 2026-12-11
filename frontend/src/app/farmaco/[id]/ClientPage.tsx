@@ -5,9 +5,11 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react"
-import { useRouter } from "next/navigation"
+import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
 import {
   api,
   type DocumentoResponse,
@@ -15,6 +17,7 @@ import {
   type FonteCitata,
   type SimplifyResponse,
 } from "@/lib/api"
+import { AccessibilitaBar } from "@/components/AccessibilitaBar"
 import { OriginalDocument } from "@/components/OriginalDocument"
 import { EasyText } from "@/components/EasyText"
 import { ChatPanel } from "@/components/ChatPanel"
@@ -32,6 +35,7 @@ import {
   IconaVolume2,
 } from "@/components/Icone"
 import { useTTS } from "@/hooks/useTTS"
+import { useDialogFocusTrap } from "@/hooks/useDialogFocusTrap"
 import {
   registraVersioneGenerata,
   versioneGiaGenerata,
@@ -39,19 +43,94 @@ import {
 
 type Vista = "semplice" | "originale"
 
+const DESKTOP_MEDIA_QUERY = "(min-width: 1024px)"
+
+function subscribeDesktop(callback: () => void) {
+  if (typeof window === "undefined" || !window.matchMedia) return () => {}
+  const mediaQuery = window.matchMedia(DESKTOP_MEDIA_QUERY)
+  mediaQuery.addEventListener("change", callback)
+  return () => mediaQuery.removeEventListener("change", callback)
+}
+
+function getDesktopSnapshot(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false
+  return window.matchMedia(DESKTOP_MEDIA_QUERY).matches
+}
+
+function getDesktopServerSnapshot(): boolean {
+  return false
+}
+
+function costruisciDocumentoFallback(
+  farmacoCaricato: FarmacoDetail
+): DocumentoResponse {
+  return {
+    farmaco_id: farmacoCaricato.id,
+    documento: `Farmaco ${farmacoCaricato.nome}`,
+    sezioni: Object.entries(farmacoCaricato.sezioni).map(([titolo, testo]) => ({
+      titolo,
+      blocchi: [
+        {
+          blocco_id: `sezione-${titolo}`,
+          paragrafo: "1",
+          testo,
+        },
+      ],
+    })),
+  }
+}
+
+function trovaFontePerBlocco(
+  documento: DocumentoResponse | null,
+  bloccoId: string | null
+): FonteCitata | null {
+  if (!bloccoId || !documento) return null
+  for (const sezione of documento.sezioni) {
+    const blocco = sezione.blocchi.find((item) => item.blocco_id === bloccoId)
+    if (!blocco) continue
+    return {
+      blocco_id: blocco.blocco_id,
+      documento: documento.documento,
+      sezione: sezione.titolo,
+      paragrafo: blocco.paragrafo,
+      testo_evidenziato: blocco.testo,
+      verificata: true,
+    }
+  }
+  return null
+}
+
+interface ClientPageProps {
+  farmacoId: string
+  initialFarmaco?: FarmacoDetail | null
+  initialDocumento?: DocumentoResponse | null
+}
+
 const stileTabBase =
-  "px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-gray-400"
+  "inline-flex min-h-[44px] items-center px-3.5 py-2 text-sm font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-600"
 
 const stileAzione =
-  "inline-flex items-center gap-1.5 border-b pb-0.5 text-[10px] font-semibold uppercase tracking-wider transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-offset-2"
-const azioneVerde = `${stileAzione} border-green-700 text-green-700 hover:border-green-800 hover:text-green-800 focus:ring-green-600`
-const azioneBlu = `${stileAzione} border-blue-700 text-blue-700 hover:border-blue-800 hover:text-blue-800 focus:ring-blue-500`
-const azioneNeutra = `${stileAzione} border-gray-400 text-slate-600 hover:border-slate-600 hover:text-slate-900 focus:ring-gray-400`
+  "inline-flex min-h-[44px] items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-offset-2"
+const azioneVerde = `${stileAzione} border-green-700 bg-green-700 text-white hover:bg-green-800 focus:ring-green-600`
+const azioneBlu = `${stileAzione} border-blue-700 bg-white text-blue-800 hover:bg-blue-50 focus:ring-blue-600`
+const azioneBluAttiva = `${stileAzione} border-blue-800 bg-blue-800 text-white hover:bg-blue-900 focus:ring-blue-600`
+const azioneScenario = `${stileAzione} border-amber-700 bg-amber-50 text-amber-950 hover:bg-amber-100 focus:ring-amber-600`
+const azioneNeutra = `${stileAzione} border-gray-300 bg-white text-slate-800 hover:bg-gray-50 focus:ring-blue-600`
 
-export default function ClientPage({ farmacoId }: { farmacoId: string }) {
+export default function ClientPage({
+  farmacoId,
+  initialFarmaco = null,
+  initialDocumento = null,
+}: ClientPageProps) {
   const router = useRouter()
-  // Il toast è dichiarato prima di `useTTS`: l'hook segnala quando l'audio
-  // parte davvero, cioè quando la conferma può comparire.
+  const searchParams = useSearchParams()
+  const fonteParam = searchParams.get("fonte")
+  const isDesktop = useSyncExternalStore(
+    subscribeDesktop,
+    getDesktopSnapshot,
+    getDesktopServerSnapshot
+  )
+
   const [toast, setToast] = useState<string | null>(null)
   const notificaAudioPronto = useCallback(() => setToast("Audio pronto"), [])
   const {
@@ -62,14 +141,26 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
     error: ttsError,
   } = useTTS(notificaAudioPronto)
 
-  const [farmaco, setFarmaco] = useState<FarmacoDetail | null>(null)
-  const [documento, setDocumento] = useState<DocumentoResponse | null>(null)
+  const hasInitial = Boolean(initialFarmaco && initialFarmaco.id === farmacoId)
+  const [prevFarmacoId, setPrevFarmacoId] = useState(farmacoId)
+  const [prevFonteParam, setPrevFonteParam] = useState<string | null>(fonteParam)
+  const [farmaco, setFarmaco] = useState<FarmacoDetail | null>(
+    hasInitial ? initialFarmaco : null
+  )
+  const [documento, setDocumento] = useState<DocumentoResponse | null>(
+    hasInitial
+      ? (initialDocumento ??
+          (initialFarmaco ? costruisciDocumentoFallback(initialFarmaco) : null))
+      : null
+  )
   const [versioneFacile, setVersioneFacile] = useState<SimplifyResponse | null>(
     null
   )
   const [semplificando, setSemplificando] = useState(false)
-  const [vista, setVista] = useState<Vista>("semplice")
-  const [loading, setLoading] = useState(true)
+  const [vista, setVista] = useState<Vista>(
+    fonteParam ? "originale" : "semplice"
+  )
+  const [loading, setLoading] = useState(!hasInitial)
   const [error, setError] = useState<string | null>(null)
   const [simplifyError, setSimplifyError] = useState<string | null>(null)
   const [chatOpen, setChatOpen] = useState(false)
@@ -79,18 +170,47 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
   )
   const [focusFonte, setFocusFonte] = useState(0)
 
-  // Il guard vive in un ref: la callback resta stabile e può essere richiamata
-  // dall'effetto di caricamento senza ri-eseguire l'effetto stesso.
+  if (prevFarmacoId !== farmacoId) {
+    setPrevFarmacoId(farmacoId)
+    setPrevFonteParam(fonteParam)
+    setFarmaco(hasInitial ? initialFarmaco : null)
+    setDocumento(
+      hasInitial
+        ? (initialDocumento ??
+            (initialFarmaco
+              ? costruisciDocumentoFallback(initialFarmaco)
+              : null))
+        : null
+    )
+    setLoading(!hasInitial)
+    setSemplificando(false)
+    setError(null)
+    setSimplifyError(null)
+    setVersioneFacile(null)
+    setChatOpen(false)
+    setScenarioOpen(false)
+    setFonteEvidenziata(null)
+    setToast(null)
+    setVista(fonteParam ? "originale" : "semplice")
+  } else if (prevFonteParam !== fonteParam) {
+    setPrevFonteParam(fonteParam)
+    if (fonteParam) {
+      setFonteEvidenziata(null)
+      setVista("originale")
+      setFocusFonte((valore) => valore + 1)
+    }
+  }
+
   const semplificandoRef = useRef(false)
-  // Farmaco attualmente mostrato: una risposta in volo partita per un altro
-  // farmaco va scartata.
   const farmacoIdRef = useRef(farmacoId)
-  // Ultima fonte evidenziata, leggibile anche da dentro `semplifica()` mentre
-  // la richiesta è in volo.
   const fonteEvidenziataRef = useRef<FonteCitata | null>(null)
-  // Focus management del drawer chat: stesso schema dello ScenarioWizard.
+  const fonteParamRef = useRef<string | null>(fonteParam)
   const chatDrawerRef = useRef<HTMLDivElement>(null)
-  const chatFocusPrecedente = useRef<HTMLElement | null>(null)
+  const chatSaltatoAFonteRef = useRef(false)
+
+  useEffect(() => {
+    fonteParamRef.current = fonteParam
+  }, [fonteParam])
 
   const impostaFonte = useCallback((fonte: FonteCitata | null) => {
     fonteEvidenziataRef.current = fonte
@@ -101,15 +221,44 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
     (fonte: FonteCitata) => {
       impostaFonte(fonte)
       setFocusFonte((valore) => valore + 1)
-      // Una citazione vive nel foglio originale: commutiamo la vista per mostrarla.
       setVista("originale")
     },
     [impostaFonte]
   )
 
+  const evidenziaFonteDaChat = useCallback(
+    (fonte: FonteCitata, daClickUtente = false) => {
+      impostaFonte(fonte)
+      setFocusFonte((valore) => valore + 1)
+      if (daClickUtente) {
+        setVista("originale")
+        if (!isDesktop) {
+          chatSaltatoAFonteRef.current = true
+          setChatOpen(false)
+        }
+      }
+    },
+    [impostaFonte, isDesktop]
+  )
+
+  const chiudiChat = useCallback(() => {
+    setChatOpen(false)
+  }, [])
+
+  useEffect(() => {
+    if (chatOpen) {
+      chatSaltatoAFonteRef.current = false
+    }
+  }, [chatOpen])
+
+  useDialogFocusTrap({
+    open: chatOpen && !isDesktop,
+    containerRef: chatDrawerRef,
+    onClose: chiudiChat,
+    shouldRestoreFocus: () => !chatSaltatoAFonteRef.current,
+  })
+
   const semplifica = useCallback(
-    // `notifica` distingue la generazione chiesta dall'utente dal caricamento
-    // automatico di una versione già generata: il secondo è silenzioso.
     async (forza = false, notifica = true) => {
       if (semplificandoRef.current) return
       const idChiamata = farmacoId
@@ -123,8 +272,6 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
           sezione: "tutta",
           forza,
         })
-        // Se nel frattempo la pagina mostra un altro farmaco, la risposta
-        // riguarda una richiesta superata: scartala.
         if (farmacoIdRef.current !== idChiamata) return
         const versioneValida =
           !versione.errore && versione.versione_facile.length > 0
@@ -132,13 +279,11 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
           setVersioneFacile(null)
           setSimplifyError(
             versione.errore ||
-              "La versione semplificata non è disponibile al momento. Consulta il foglio illustrativo nel tab Originale."
+              "La versione semplificata non è disponibile al momento. Consulta il foglio illustrativo originale."
           )
           return
         }
         setVersioneFacile(versione)
-        // Preserva una citazione arrivata durante il volo: non azzera una
-        // fonte già attiva.
         if (!fonteEvidenziataRef.current) impostaFonte(null)
         registraVersioneGenerata(farmacoId)
         if (notifica) {
@@ -154,8 +299,10 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
           err instanceof Error ? err.message : "Semplificazione non disponibile"
         )
       } finally {
-        semplificandoRef.current = false
-        setSemplificando(false)
+        if (farmacoIdRef.current === idChiamata) {
+          semplificandoRef.current = false
+          setSemplificando(false)
+        }
       }
     },
     [farmacoId, impostaFonte]
@@ -163,24 +310,30 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
 
   useEffect(() => {
     let cancelled = false
+    const controller = new AbortController()
+
+    farmacoIdRef.current = farmacoId
+    fonteEvidenziataRef.current = null
+    semplificandoRef.current = false
+    stop()
+
+    if (hasInitial) {
+      if (!fonteParamRef.current && versioneGiaGenerata(farmacoId)) {
+        void semplifica(false, false)
+      }
+      return () => {
+        cancelled = true
+        controller.abort()
+      }
+    }
 
     const carica = async () => {
-      farmacoIdRef.current = farmacoId
-      setLoading(true)
-      setError(null)
-      // Azzera lo stato derivato: navigando tra farmaci non devono restare
-      // versione, vista o fonte del farmaco precedente.
-      setVersioneFacile(null)
-      setVista("semplice")
-      impostaFonte(null)
-      setToast(null)
-
       const [farmacoRes, documentoRes] = await Promise.allSettled([
-        api.getFarmaco(farmacoId),
-        api.getDocumento(farmacoId),
+        api.getFarmaco(farmacoId, controller.signal),
+        api.getDocumento(farmacoId, controller.signal),
       ])
 
-      if (cancelled) return
+      if (cancelled || controller.signal.aborted) return
 
       if (farmacoRes.status === "rejected") {
         setError(
@@ -193,73 +346,37 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
       }
 
       const farmacoCaricato = farmacoRes.value
-      let documentoCaricato: DocumentoResponse | null =
-        documentoRes.status === "fulfilled" ? documentoRes.value : null
-
-      // Se il documento citabile non è disponibile, mostriamo le sezioni del
-      // dettaglio come fallback: l'utente vede comunque il testo originale.
-      if (!documentoCaricato) {
-        documentoCaricato = {
-          farmaco_id: farmacoCaricato.id,
-          documento: `Farmaco ${farmacoCaricato.nome}`,
-          sezioni: Object.entries(farmacoCaricato.sezioni).map(
-            ([titolo, testo]) => ({
-              titolo,
-              blocchi: [
-                {
-                  blocco_id: `sezione-${titolo}`,
-                  paragrafo: "1",
-                  testo,
-                },
-              ],
-            })
-          ),
-        }
-      }
+      const documentoCaricato =
+        documentoRes.status === "fulfilled"
+          ? documentoRes.value
+          : costruisciDocumentoFallback(farmacoCaricato)
 
       setFarmaco(farmacoCaricato)
       setDocumento(documentoCaricato)
       setLoading(false)
 
-      // La modalità guidata e gli scenari possono aprire il foglio su un
-      // blocco preciso passando ?fonte=<blocco_id>.
-      const bloccoId = new URLSearchParams(window.location.search).get("fonte")
-      if (bloccoId) {
-        for (const sezione of documentoCaricato.sezioni) {
-          const blocco = sezione.blocchi.find(
-            (item) => item.blocco_id === bloccoId
-          )
-          if (!blocco) continue
-          impostaFonte({
-            blocco_id: blocco.blocco_id,
-            documento: documentoCaricato.documento,
-            sezione: sezione.titolo,
-            paragrafo: blocco.paragrafo,
-            testo_evidenziato: blocco.testo,
-            verificata: true,
-          })
-          setFocusFonte((valore) => valore + 1)
-          setVista("originale")
-          break
-        }
-      }
-
-      // Solo se l'utente ha già generato la versione facile per questo farmaco
-      // la ricarichiamo da sola (di norma è in cache sul backend). Con lo
-      // storage non disponibile o il farmaco mai generato resta il CTA.
-      // Il ricaricamento è atteso e silenzioso: nessun toast.
-      if (versioneGiaGenerata(farmacoId)) {
+      if (!fonteParamRef.current && versioneGiaGenerata(farmacoId)) {
         void semplifica(false, false)
       }
     }
 
-    carica()
+    void carica()
     return () => {
       cancelled = true
+      controller.abort()
     }
-  }, [farmacoId, semplifica, impostaFonte])
+  }, [farmacoId, hasInitial, semplifica, stop])
 
-  const testoDaLeggere = versioneFacile
+  const fonteDaUrl = trovaFontePerBlocco(documento, fonteParam)
+  const fonteAttiva = fonteEvidenziata ?? fonteDaUrl
+
+  const versioneFacileValida = Boolean(
+    versioneFacile &&
+      !versioneFacile.errore &&
+      versioneFacile.versione_facile.length > 0
+  )
+
+  const testoDaLeggere = versioneFacileValida && versioneFacile
     ? [versioneFacile.una_frase, ...versioneFacile.versione_facile].join(" ")
     : ""
 
@@ -271,56 +388,17 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
     document.getElementById(`tab-${nuova}`)?.focus()
   }
 
-  // Focus iniziale, trap di Tab, Escape per chiudere e ripristino del focus:
-  // stesso pattern dello ScenarioWizard, applicato al wrapper del drawer.
-  useEffect(() => {
-    if (!chatOpen) return
-    chatFocusPrecedente.current = document.activeElement as HTMLElement | null
-
-    const focusabili = () =>
-      chatDrawerRef.current?.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      )
-
-    focusabili()?.[0]?.focus()
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setChatOpen(false)
-        return
-      }
-      if (event.key !== "Tab") return
-
-      const elementi = focusabili()
-      if (!elementi || elementi.length === 0) return
-      const primo = elementi[0]
-      const ultimo = elementi[elementi.length - 1]
-      if (event.shiftKey && document.activeElement === primo) {
-        event.preventDefault()
-        ultimo.focus()
-      } else if (!event.shiftKey && document.activeElement === ultimo) {
-        event.preventDefault()
-        primo.focus()
-      }
-    }
-
-    document.addEventListener("keydown", onKeyDown)
-    return () => {
-      document.removeEventListener("keydown", onKeyDown)
-      chatFocusPrecedente.current?.focus()
-    }
-  }, [chatOpen])
-
   if (loading) {
     return (
-      <div
+      <main
+        id="contenuto-principale"
         aria-busy="true"
         className="min-h-screen bg-[#fbfcfe] px-4 py-6"
       >
         <p className="sr-only">Sto caricando il foglio illustrativo…</p>
         <div
           aria-hidden="true"
-          className="mx-auto max-w-5xl rounded-md border border-gray-200 bg-white p-5"
+          className="mx-auto max-w-6xl rounded-md border border-gray-200 bg-white p-5"
         >
           <div className="flex items-center gap-2">
             <Skeleton className="h-2.5 w-2.5 rounded-full" />
@@ -331,96 +409,121 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
           <Skeleton className="mt-2 h-2.5 w-[84%]" />
           <Skeleton className="mt-2 h-2.5 w-[55%]" />
           <div className="mt-4 flex gap-2">
-            <Skeleton className="h-[34px] w-[90px] rounded-md" />
-            <Skeleton className="h-[34px] w-[60px] rounded-md" />
+            <Skeleton className="h-[44px] w-[110px] rounded-md" />
+            <Skeleton className="h-[44px] w-[80px] rounded-md" />
           </div>
         </div>
-      </div>
+      </main>
     )
   }
 
   if (error) {
     return (
-      <div className="min-h-screen bg-red-50 flex flex-col items-center justify-center p-8">
-        <div className="bg-red-100 border border-red-300 rounded-lg p-6 max-w-lg w-full">
-          <h2 className="text-xl font-bold text-red-900 mb-2">
+      <main
+        id="contenuto-principale"
+        className="min-h-screen bg-red-50 flex flex-col items-center justify-center p-8"
+      >
+        <div
+          role="alert"
+          className="bg-white border-2 border-red-300 rounded-xl p-6 max-w-lg w-full shadow-sm"
+        >
+          <h1 className="text-xl font-bold text-red-900 mb-2">
             Errore nel caricamento
-          </h2>
-          <p className="text-red-800 mb-4">{error}</p>
-          <button
-            onClick={() => window.location.reload()}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-          >
-            Riprova
-          </button>
-          <button
-            onClick={() => router.push("/")}
-            className="mt-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded"
-          >
-            Torna alla lista
-          </button>
+          </h1>
+          <p className="text-sm text-red-900 mb-5 leading-relaxed">{error}</p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex min-h-[44px] items-center px-4 py-2 bg-blue-700 text-white text-sm font-semibold rounded-lg hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            >
+              Riprova
+            </button>
+            <Link
+              href="/"
+              className="inline-flex min-h-[44px] items-center px-4 py-2 text-sm font-semibold border border-gray-300 text-gray-800 hover:bg-gray-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            >
+              Torna alla lista
+            </Link>
+          </div>
         </div>
-      </div>
+      </main>
     )
   }
 
   if (!farmaco) {
     return (
-      <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-8">
-        <h2 className="text-xl font-semibold text-gray-900">
-          Farmaco non trovato
-        </h2>
-        <button
-          onClick={() => router.push("/")}
-          className="mt-4 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+      <main
+        id="contenuto-principale"
+        className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-8 text-center"
+      >
+        <h1 className="text-xl font-bold text-gray-900">Farmaco non trovato</h1>
+        <p className="mt-2 text-sm text-gray-700">
+          Controlla l&apos;indirizzo o cerca un altro farmaco nel catalogo AIFA.
+        </p>
+        <Link
+          href="/"
+          className="mt-5 inline-flex min-h-[44px] items-center px-4 py-2 bg-blue-700 text-white text-sm font-semibold rounded-lg hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
         >
           Torna alla home
-        </button>
-      </div>
+        </Link>
+      </main>
     )
   }
+
+  const mostraPannelloSemplice =
+    vista === "semplice"
+      ? chatOpen
+        ? "block lg:hidden"
+        : "block"
+      : chatOpen
+        ? "hidden"
+        : "hidden lg:block"
 
   return (
     <div className="min-h-screen bg-[#fbfcfe]">
       <header className="sticky top-0 z-20 border-b border-gray-200 bg-white">
-        <div className="mx-auto max-w-5xl px-4 py-3">
-          <div className="flex items-start gap-2">
-            <button
-              type="button"
-              onClick={() => router.push("/")}
-              aria-label="Torna alla home"
-              className="-ml-1.5 mt-0.5 rounded p-1.5 text-slate-600 transition-colors hover:bg-gray-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <IconaArrowLeft size={18} />
-            </button>
-            <div className="min-w-0">
-              <h1 className="truncate text-lg font-semibold text-slate-900">
-                {farmaco.nome}
-              </h1>
-              <p className="truncate text-xs text-slate-500">
-                {farmaco.principio_attivo} · Foglio illustrativo AIFA
-              </p>
+        <div className="mx-auto max-w-6xl px-4 py-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-start gap-2">
+              <Link
+                href="/"
+                aria-label="Torna alla home"
+                className="-ml-1.5 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-slate-700 transition-colors hover:bg-gray-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                <IconaArrowLeft size={20} />
+              </Link>
+              <div className="min-w-0">
+                <h1 className="truncate text-lg font-bold text-slate-900">
+                  {farmaco.nome}
+                </h1>
+                <p className="truncate text-sm text-slate-600">
+                  {farmaco.principio_attivo} · Foglio illustrativo AIFA
+                </p>
+              </div>
             </div>
+            <AccessibilitaBar compatta />
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-3">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <div
               role="tablist"
               aria-label="Vista del foglio illustrativo"
               onKeyDown={onKeyDownTab}
-              className="inline-flex border border-gray-200 p-0.5"
+              className="inline-flex rounded-md border border-gray-300 p-0.5 lg:hidden"
             >
               <button
                 id="tab-semplice"
                 type="button"
                 role="tab"
+                tabIndex={vista === "semplice" ? 0 : -1}
                 aria-selected={vista === "semplice"}
                 aria-controls="pannello-semplice"
                 onClick={() => setVista("semplice")}
-                className={`${stileTabBase} ${
+                className={`${stileTabBase} rounded-sm ${
                   vista === "semplice"
                     ? "bg-gray-900 text-white"
-                    : "text-slate-600 hover:text-slate-900"
+                    : "text-slate-700 hover:text-slate-900"
                 }`}
               >
                 Semplice
@@ -429,262 +532,300 @@ export default function ClientPage({ farmacoId }: { farmacoId: string }) {
                 id="tab-originale"
                 type="button"
                 role="tab"
+                tabIndex={vista === "originale" ? 0 : -1}
                 aria-selected={vista === "originale"}
                 aria-controls="pannello-originale"
                 onClick={() => setVista("originale")}
-                className={`${stileTabBase} ${
+                className={`${stileTabBase} rounded-sm ${
                   vista === "originale"
                     ? "bg-gray-900 text-white"
-                    : "text-slate-600 hover:text-slate-900"
+                    : "text-slate-700 hover:text-slate-900"
                 }`}
               >
                 Originale
               </button>
             </div>
 
-            {versioneFacile &&
-              !versioneFacile.errore &&
-              versioneFacile.versione_facile.length > 0 && (
-              <button
-                type="button"
-                onClick={() => speak(testoDaLeggere)}
-                disabled={ttsLoading}
-                aria-label={
-                  ttsLoading
-                    ? "Preparo l'audio"
-                    : speaking
-                      ? "Riascolta la versione facile"
-                      : "Ascolta la versione facile"
-                }
-                className={azioneVerde}
-              >
-                <IconaVolume2 size={13} />
-                {ttsLoading
-                  ? "Preparo l'audio..."
-                  : speaking
-                    ? "Riascolta"
-                    : "Ascolta"}
-              </button>
-            )}
+            <Link
+              href={`/farmaco/${farmacoId}/guida`}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-blue-700 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
+            >
+              <IconaCompass size={16} />
+              Guidami
+            </Link>
 
             <button
               type="button"
-              onClick={() => router.push(`/farmaco/${farmacoId}/guida`)}
-              className="inline-flex items-center gap-1.5 bg-blue-600 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-white transition-colors hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+              onClick={() => setScenarioOpen(true)}
+              className={azioneScenario}
             >
-              <IconaCompass size={13} />
-              Guidami
+              Cosa faccio se…?
             </button>
+
+            <button
+              type="button"
+              aria-pressed={chatOpen}
+              onClick={() => setChatOpen((prev) => !prev)}
+              className={chatOpen ? azioneBluAttiva : azioneBlu}
+            >
+              <IconaMessage size={16} />
+              {chatOpen ? "Chiudi chat" : "Chat"}
+            </button>
+
+            {versioneFacileValida && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => speak(testoDaLeggere)}
+                  disabled={ttsLoading}
+                  aria-label={
+                    ttsLoading
+                      ? "Preparo l'audio"
+                      : speaking
+                        ? "Riascolta la versione facile"
+                        : "Ascolta la versione facile"
+                  }
+                  className={azioneVerde}
+                >
+                  <IconaVolume2 size={16} />
+                  {ttsLoading
+                    ? "Preparo l'audio..."
+                    : speaking
+                      ? "Riascolta"
+                      : "Ascolta"}
+                </button>
+                {(speaking || ttsLoading) && (
+                  <button
+                    type="button"
+                    onClick={stop}
+                    className={azioneNeutra}
+                  >
+                    Ferma
+                  </button>
+                )}
+              </>
+            )}
 
             <div className="ml-auto">
               <PiuMenu
                 chatAperta={chatOpen}
+                semplificando={semplificando}
                 onApriChat={() => setChatOpen(true)}
                 onApriScenario={() => setScenarioOpen(true)}
                 onCondividi={() => router.push(`/scheda/${farmacoId}`)}
-                onRigenera={() => semplifica(true)}
+                onRigenera={() => {
+                  setChatOpen(false)
+                  setVista("semplice")
+                  void semplifica(true)
+                }}
               />
             </div>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-6">
+      <main
+        id="contenuto-principale"
+        className="mx-auto max-w-6xl px-4 py-6"
+      >
         {!semplificando && simplifyError && (
           <div
             role="alert"
-            className="mb-4 p-4 bg-red-50 rounded border border-red-200 text-sm text-red-800"
+            className="mb-4 p-4 bg-red-50 rounded-lg border border-red-300 text-sm text-red-900"
           >
             {simplifyError}
           </div>
         )}
 
-        {vista === "originale" ? (
+        <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
+          <div className="min-w-0">
+            <div
+              id="pannello-semplice"
+              role={!isDesktop ? "tabpanel" : undefined}
+              aria-labelledby={!isDesktop ? "tab-semplice" : undefined}
+              className={`space-y-4 ${mostraPannelloSemplice}`}
+            >
+              {semplificando && (
+                <div className="bg-white border border-green-200 rounded-lg p-8 flex flex-col items-center justify-center min-h-[200px]">
+                  <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-700 mb-4" />
+                  <p className="text-sm font-medium text-gray-800">
+                    Sto generando la versione semplificata...
+                  </p>
+                  <p className="text-sm text-gray-600 mt-1">
+                    Può richiedere fino a 30 secondi
+                  </p>
+                </div>
+              )}
+
+              {!semplificando && versioneFacileValida && versioneFacile && (
+                <>
+                  <EasyText
+                    unaFrase={versioneFacile.una_frase}
+                    versioneFacile={versioneFacile.versione_facile}
+                    glossario={versioneFacile.glossario}
+                    domandeFarmacista={versioneFacile.domande_farmacista}
+                    dosaggiPreservati={
+                      versioneFacile.entita_verificate?.dosaggi_preservati
+                    }
+                    noteVerifica={versioneFacile.entita_verificate?.note}
+                    errore={versioneFacile.errore}
+                  />
+
+                  <div className="border border-gray-200 border-l-4 border-l-blue-700 bg-white p-4 rounded-r-lg">
+                    <p className="text-sm text-slate-700 leading-relaxed">
+                      Qui trovi solo l&apos;essenziale. Per un dettaglio o un
+                      dubbio specifico, approfondisci con la chat citata.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setChatOpen(true)}
+                      disabled={chatOpen}
+                      className={`${azioneBlu} mt-3`}
+                    >
+                      <IconaMessage size={16} />
+                      {chatOpen ? "Chat aperta" : "Chiedi alla chat"}
+                    </button>
+                  </div>
+
+                  <div className="border-t border-gray-200 pt-4">
+                    {versioneFacile.cached && (
+                      <p className="text-sm text-slate-600">
+                        Versione già disponibile, caricata dalla cache.
+                      </p>
+                    )}
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => speak(testoDaLeggere)}
+                        disabled={ttsLoading}
+                        className={azioneVerde}
+                      >
+                        <IconaVolume2 size={16} />
+                        {ttsLoading
+                          ? "Preparo l'audio..."
+                          : speaking
+                            ? "Riascolta"
+                            : "Ascolta la versione facile"}
+                      </button>
+                      {(speaking || ttsLoading) && (
+                        <button
+                          type="button"
+                          onClick={stop}
+                          className={azioneNeutra}
+                        >
+                          Ferma
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void semplifica(true)}
+                        disabled={semplificando || ttsLoading}
+                        title="Rigenera la versione semplificata ignorando la cache"
+                        className={azioneNeutra}
+                      >
+                        <IconaRefresh size={16} />
+                        Rigenera
+                      </button>
+                    </div>
+                    {ttsError && (
+                      <p role="alert" className="mt-2 text-sm text-red-700">
+                        {ttsError}
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {!semplificando && !versioneFacileValida && (
+                <>
+                  <section className="border border-gray-200 border-l-4 border-l-green-700 bg-white rounded-r-lg p-5">
+                    <p className="text-sm font-semibold uppercase tracking-wider text-green-800">
+                      Versione facile da leggere
+                    </p>
+                    <h2 className="mt-2 text-lg font-semibold text-slate-900">
+                      Faccio una versione semplice e chiara del foglio
+                      illustrativo.
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-700 leading-relaxed">
+                      Parte dal testo AIFA e non cambia dosi né avvertenze.
+                    </p>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void semplifica()}
+                        disabled={semplificando}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-green-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-green-600 focus:ring-offset-2"
+                      >
+                        <IconaCheckCircle size={16} />
+                        Genera la versione facile
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVista("originale")}
+                        className={`${azioneNeutra} lg:hidden`}
+                      >
+                        <IconaBookOpen size={16} />
+                        Leggi il foglio originale
+                      </button>
+                    </div>
+                  </section>
+                </>
+              )}
+            </div>
+
+            {chatOpen && !isDesktop && (
+              <div
+                aria-hidden="true"
+                onClick={chiudiChat}
+                className="fixed inset-0 z-20 bg-black/40 lg:hidden"
+              />
+            )}
+
+            <div
+              ref={chatDrawerRef}
+              role={chatOpen && !isDesktop ? "dialog" : undefined}
+              aria-modal={chatOpen && !isDesktop ? true : undefined}
+              aria-label={
+                chatOpen && !isDesktop ? "Chat sul farmaco" : undefined
+              }
+              className={
+                chatOpen
+                  ? isDesktop
+                    ? "block"
+                    : "fixed inset-y-0 right-0 z-30 flex h-dvh w-full max-w-md flex-col overflow-hidden border-l border-gray-200 bg-white shadow-xl [&>section]:h-full [&>section]:rounded-none [&>section]:border-0 [&>section]:shadow-none"
+                  : "hidden"
+              }
+            >
+              <ChatPanel
+                farmacoId={farmacoId}
+                isOpen={chatOpen}
+                onClose={chiudiChat}
+                onHighlightSource={evidenziaFonteDaChat}
+              />
+            </div>
+          </div>
+
           <div
-            role="tabpanel"
             id="pannello-originale"
-            aria-labelledby="tab-originale"
+            role={!isDesktop ? "tabpanel" : undefined}
+            aria-labelledby={!isDesktop ? "tab-originale" : undefined}
+            className={`min-w-0 lg:sticky lg:top-36 ${
+              vista === "originale" ? "block" : "hidden lg:block"
+            }`}
           >
             <OriginalDocument
               documento={documento}
-              fonte={fonteEvidenziata}
+              fonte={fonteAttiva}
               focusNonce={focusFonte}
             />
           </div>
-        ) : (
-          <div
-            role="tabpanel"
-            id="pannello-semplice"
-            aria-labelledby="tab-semplice"
-            className="space-y-4"
-          >
-            {semplificando && (
-              <div className="bg-white border border-green-200 rounded-lg p-8 flex flex-col items-center justify-center min-h-[200px]">
-                <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-600 mb-4" />
-                <p className="text-sm font-medium text-gray-700">
-                  Sto generando la versione semplificata...
-                </p>
-                <p className="text-xs text-gray-500 mt-1">
-                  Può richiedere fino a 30 secondi
-                </p>
-              </div>
-            )}
+        </div>
 
-            {!semplificando &&
-              versioneFacile &&
-              !versioneFacile.errore &&
-              versioneFacile.versione_facile.length > 0 && (
-              <>
-                <EasyText
-                  unaFrase={versioneFacile.una_frase}
-                  versioneFacile={versioneFacile.versione_facile}
-                  glossario={versioneFacile.glossario}
-                  domandeFarmacista={versioneFacile.domande_farmacista}
-                  dosaggiPreservati={
-                    versioneFacile.entita_verificate?.dosaggi_preservati
-                  }
-                  noteVerifica={versioneFacile.entita_verificate?.note}
-                  errore={versioneFacile.errore}
-                />
-
-                <div className="border border-gray-200 border-l-[3px] border-l-blue-600 bg-white p-4">
-                  <p className="text-sm text-slate-600">
-                    Qui trovi solo l&apos;essenziale. Per un dettaglio o un
-                    dubbio specifico, approfondisci con la chat.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setChatOpen(true)}
-                    disabled={chatOpen}
-                    className={`${azioneBlu} mt-3`}
-                  >
-                    <IconaMessage size={13} />
-                    {chatOpen ? "Chat aperta" : "Chiedi alla chat"}
-                  </button>
-                </div>
-
-                <div className="border-t border-gray-200 pt-4">
-                  {versioneFacile.cached && (
-                    <p className="text-xs text-slate-500">
-                      Versione già disponibile, caricata dalla cache.
-                    </p>
-                  )}
-                  <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-3">
-                    <button
-                      type="button"
-                      onClick={() => speak(testoDaLeggere)}
-                      disabled={ttsLoading}
-                      className={azioneVerde}
-                    >
-                      <IconaVolume2 size={13} />
-                      {ttsLoading
-                        ? "Preparo l'audio..."
-                        : speaking
-                          ? "Riascolta"
-                          : "Ascolta la versione facile"}
-                    </button>
-                    {speaking && (
-                      <button
-                        type="button"
-                        onClick={stop}
-                        className={azioneNeutra}
-                      >
-                        Ferma
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => semplifica(true)}
-                      disabled={semplificando || ttsLoading}
-                      title="Rigenera la versione semplificata ignorando la cache"
-                      className={azioneNeutra}
-                    >
-                      <IconaRefresh size={13} />
-                      Rigenera
-                    </button>
-                  </div>
-                  {ttsError && (
-                    <p role="alert" className="mt-2 text-xs text-red-700">
-                      {ttsError}
-                    </p>
-                  )}
-                </div>
-              </>
-            )}
-
-            {!semplificando && !versioneFacile && (
-              <>
-                <section className="border border-gray-200 border-l-[3px] border-l-green-600 bg-gray-50 p-5">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-green-700">
-                    Versione facile da leggere
-                  </p>
-                  <h2 className="mt-2 text-base font-semibold text-slate-900">
-                    Faccio una versione semplice e chiara del foglio
-                    illustrativo.
-                  </h2>
-                  <p className="mt-1 text-sm text-slate-600">
-                    Parte dal testo AIFA e non cambia dosi né avvertenze.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => semplifica()}
-                    disabled={semplificando}
-                    className="mt-4 inline-flex items-center gap-2 bg-green-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-green-600 focus:ring-offset-2"
-                  >
-                    <IconaCheckCircle size={15} />
-                    Genera la versione facile
-                  </button>
-                </section>
-
-                <details className="border border-gray-200 bg-white">
-                  <summary className="cursor-pointer list-none px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-600 transition-colors hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500">
-                    <span className="inline-flex items-center gap-2">
-                      <IconaBookOpen size={13} />
-                      Vedi anche il foglio originale
-                    </span>
-                  </summary>
-                  <div className="border-t border-gray-200 p-3">
-                    <OriginalDocument
-                      documento={documento}
-                      fonte={fonteEvidenziata}
-                      focusNonce={focusFonte}
-                    />
-                  </div>
-                </details>
-              </>
-            )}
-          </div>
-        )}
-
-        <p className="mt-8 text-[10px] text-slate-500">
+        <p className="mt-8 text-sm text-slate-600">
           Fonte: fogli illustrativi AIFA · Non sostituisce il parere del medico
           o del farmacista.
         </p>
       </main>
-
-      {chatOpen && (
-        <>
-          <div
-            aria-hidden="true"
-            onClick={() => setChatOpen(false)}
-            className="fixed inset-0 z-20 bg-black/30"
-          />
-          <div
-            ref={chatDrawerRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Chat sul farmaco"
-            className="fixed inset-y-0 right-0 z-30 flex w-full flex-col overflow-hidden border-l border-gray-200 bg-white shadow-xl sm:max-w-md [&>section]:h-full [&>section]:rounded-none [&>section]:border-0 [&>section]:shadow-none"
-          >
-            <ChatPanel
-              farmacoId={farmacoId}
-              isOpen={chatOpen}
-              onClose={() => setChatOpen(false)}
-              onHighlightSource={evidenziaFonte}
-            />
-          </div>
-        </>
-      )}
 
       <ScenarioWizard
         farmacoId={farmacoId}

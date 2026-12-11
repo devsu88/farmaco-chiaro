@@ -1,8 +1,9 @@
 "use client"
 
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import { HighlightSpan } from "./HighlightSpan"
 import type { DocumentoResponse, FonteCitata } from "@/lib/api"
+import { scrollBehaviorPreferito } from "@/lib/motion"
 
 interface OriginalDocumentProps {
   documento: DocumentoResponse | null
@@ -15,6 +16,9 @@ export function OriginalDocument({
   fonte,
   focusNonce = 0,
 }: OriginalDocumentProps) {
+  const containerRef = useRef<HTMLElement>(null)
+  const stickyHeaderRef = useRef<HTMLDivElement>(null)
+
   const bloccoAttivo = useMemo(() => {
     if (!documento || !fonte) return null
 
@@ -32,13 +36,39 @@ export function OriginalDocument({
 
   useEffect(() => {
     if (!bloccoAttivo) return
-    const elemento = document.getElementById(`blocco-${bloccoAttivo}`)
-    elemento?.scrollIntoView({ behavior: "smooth", block: "center" })
+    const frame = window.requestAnimationFrame(() => {
+      const container = containerRef.current
+      const elemento = document.getElementById(`blocco-${bloccoAttivo}`)
+      if (!elemento) return
+      if (container && container.scrollHeight > container.clientHeight) {
+        const containerRect = container.getBoundingClientRect()
+        const elemRect = elemento.getBoundingClientRect()
+        const headerOffset = (stickyHeaderRef.current?.offsetHeight ?? 0) + 12
+        const targetTop =
+          container.scrollTop +
+          (elemRect.top - containerRect.top) -
+          headerOffset
+        if (typeof container.scrollTo === "function") {
+          container.scrollTo({
+            top: Math.max(0, targetTop),
+            behavior: scrollBehaviorPreferito(),
+          })
+        } else {
+          container.scrollTop = Math.max(0, targetTop)
+        }
+      } else {
+        elemento.scrollIntoView({
+          behavior: scrollBehaviorPreferito(),
+          block: "center",
+        })
+      }
+    })
+    return () => window.cancelAnimationFrame(frame)
   }, [bloccoAttivo, focusNonce])
 
   if (!documento) {
     return (
-      <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-sm text-gray-600">
+      <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-sm text-gray-700">
         Documento originale non disponibile.
       </div>
     )
@@ -46,30 +76,48 @@ export function OriginalDocument({
 
   return (
     <section
+      ref={containerRef}
       aria-label="Foglio illustrativo originale"
-      className="bg-gray-50 border border-gray-200 rounded-lg p-4 max-h-[65vh] overflow-y-auto"
+      className="bg-gray-50 border border-gray-200 rounded-lg max-h-[70vh] overflow-y-auto"
     >
-      <div className="mb-3 flex items-center gap-2 sticky top-0 bg-gray-50 pb-2">
-        <span className="w-2 h-2 rounded-full bg-gray-400" />
-        <span className="text-xs font-medium text-gray-600 uppercase tracking-wider">
-          {documento.documento}
-        </span>
+      <div
+        ref={stickyHeaderRef}
+        className="sticky top-0 z-10 bg-gray-50 px-4 pt-4 pb-3 border-b border-gray-200"
+      >
+        <div className="flex items-center gap-2">
+          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-gray-500" />
+          <span className="text-sm font-semibold text-gray-700 uppercase tracking-wider">
+            {documento.documento}
+          </span>
+        </div>
+        {fonte && (
+          <div
+            role="status"
+            className="mt-2 p-2.5 bg-blue-50 rounded border border-blue-200"
+          >
+            <p className="text-sm font-medium text-blue-900">
+              Fonte citata: {fonte.sezione}
+              {fonte.paragrafo ? `, ${fonte.paragrafo}` : ""}
+              {fonte.verificata === false ? " (non verificata)" : ""}
+            </p>
+          </div>
+        )}
       </div>
 
-      <div className="prose prose-sm text-gray-800">
+      <div className="px-4 py-4 text-base text-gray-800 leading-relaxed">
         {documento.sezioni.map((sezione) => (
-          <section key={sezione.titolo} className="mb-5">
-            <h3 className="text-sm font-semibold text-gray-900 mb-2">
+          <section key={sezione.titolo} className="mb-6">
+            <h2 className="text-base font-bold text-gray-900 mb-2">
               {sezione.titolo}
-            </h3>
+            </h2>
             {sezione.blocchi.map((blocco) => {
               const attivo = blocco.blocco_id === bloccoAttivo
               return (
                 <div
                   key={attivo ? `${blocco.blocco_id}-${focusNonce}` : blocco.blocco_id}
                   id={`blocco-${blocco.blocco_id}`}
-                  className={`mb-3 whitespace-pre-line rounded px-1 ${
-                    attivo ? "fc-flash bg-yellow-50 ring-1 ring-yellow-200" : ""
+                  className={`mb-3 whitespace-pre-line rounded px-2 py-1 ${
+                    attivo ? "fc-flash bg-yellow-50 ring-1 ring-yellow-300" : ""
                   }`}
                 >
                   {attivo && fonte ? (
@@ -86,15 +134,6 @@ export function OriginalDocument({
           </section>
         ))}
       </div>
-
-      {fonte && (
-        <div className="mt-3 p-2 bg-blue-50 rounded border border-blue-100">
-          <p className="text-xs font-medium text-blue-800">
-            Fonte citata: {fonte.sezione}, paragrafo {fonte.paragrafo}
-            {fonte.verificata === false ? " (non verificata)" : ""}
-          </p>
-        </div>
-      )}
     </section>
   )
 }

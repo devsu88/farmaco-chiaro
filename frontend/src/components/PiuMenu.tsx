@@ -11,6 +11,7 @@ import {
 
 interface PiuMenuProps {
   chatAperta: boolean
+  semplificando?: boolean
   onApriChat: () => void
   onApriScenario: () => void
   onCondividi: () => void
@@ -18,10 +19,11 @@ interface PiuMenuProps {
 }
 
 const stileVoce =
-  "flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm text-gray-700 transition-colors enabled:hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-gray-400 disabled:opacity-50 disabled:cursor-not-allowed"
+  "flex min-h-[44px] w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm font-medium text-gray-800 transition-colors enabled:hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
 
 export function PiuMenu({
   chatAperta,
+  semplificando = false,
   onApriChat,
   onApriScenario,
   onCondividi,
@@ -118,7 +120,7 @@ export function PiuMenu({
         aria-label="Altre funzioni"
         aria-haspopup="menu"
         aria-expanded={aperto}
-        className="p-2 rounded-md border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 transition-colors focus:outline-none focus:ring-2 focus:ring-gray-400"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-600"
       >
         <IconaMore size={18} />
       </button>
@@ -166,11 +168,13 @@ export function PiuMenu({
           <button
             type="button"
             role="menuitem"
+            disabled={semplificando}
+            aria-disabled={semplificando ? true : undefined}
             onClick={() => esegui(onRigenera)}
             className={stileVoce}
           >
-            <IconaRefresh size={14} className="shrink-0 text-gray-400" />
-            Rigenera versione facile
+            <IconaRefresh size={14} className="shrink-0 text-gray-600" />
+            {semplificando ? "Generazione in corso..." : "Rigenera versione facile"}
           </button>
         </div>
       )}

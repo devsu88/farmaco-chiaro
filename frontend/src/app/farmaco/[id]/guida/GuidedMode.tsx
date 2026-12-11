@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { api, type GuidaResponse } from "@/lib/api"
+import { scrollBehaviorPreferito } from "@/lib/motion"
 import {
   IconaArrowLeft,
   IconaArrowRight,
@@ -14,39 +15,63 @@ import {
   IconaVolume2,
 } from "@/components/Icone"
 import { Skeleton } from "@/components/Skeleton"
+import { usePreferenzeAccessibilita } from "@/hooks/usePreferenzeAccessibilita"
 import { useTTS } from "@/hooks/useTTS"
 
-export function GuidedMode({ farmacoId }: { farmacoId: string }) {
-  const [guida, setGuida] = useState<GuidaResponse | null>(null)
+export function GuidedMode({
+  farmacoId,
+  initialGuida = null,
+}: {
+  farmacoId: string
+  initialGuida?: GuidaResponse | null
+}) {
+  const hasInitial = Boolean(initialGuida && initialGuida.farmaco_id === farmacoId)
+  const [prevFarmacoId, setPrevFarmacoId] = useState(farmacoId)
+  const [guida, setGuida] = useState<GuidaResponse | null>(
+    hasInitial ? initialGuida : null
+  )
   const [indice, setIndice] = useState(0)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!hasInitial)
   const [error, setError] = useState<string | null>(null)
-  const [contrasto, setContrasto] = useState(false)
-  const [testoGrande, setTestoGrande] = useState(true)
+  const { preferenze, impostaTesto, toggleContrasto } =
+    usePreferenzeAccessibilita()
+  const contrasto = preferenze.contrasto
+  const testoGrande = preferenze.testo !== "normale"
   const titoloRef = useRef<HTMLHeadingElement>(null)
   const { speak, stop, speaking, loading: ttsLoading, error: ttsError } = useTTS()
 
+  if (prevFarmacoId !== farmacoId) {
+    setPrevFarmacoId(farmacoId)
+    setIndice(0)
+    setError(null)
+    setGuida(hasInitial ? initialGuida : null)
+    setLoading(!hasInitial)
+  }
+
   useEffect(() => {
-    let cancelled = false
+    stop()
+    if (hasInitial) return
+
+    const controller = new AbortController()
     api
-      .getGuida(farmacoId)
+      .getGuida(farmacoId, controller.signal)
       .then((risultato) => {
-        if (!cancelled) setGuida(risultato)
+        if (!controller.signal.aborted) setGuida(risultato)
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setError(
             err instanceof Error ? err.message : "Guida non disponibile"
           )
         }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
-  }, [farmacoId])
+  }, [farmacoId, hasInitial, stop])
 
   useEffect(() => {
     titoloRef.current?.focus()
@@ -54,20 +79,24 @@ export function GuidedMode({ farmacoId }: { farmacoId: string }) {
 
   if (loading) {
     return (
-      <div
+      <main
+        id="contenuto-principale"
         aria-busy="true"
         className="min-h-screen bg-[#fbfcfe] flex flex-col items-center justify-center p-8"
       >
         <Skeleton className="h-8 w-48 mb-6" />
         <Skeleton className="h-72 w-full max-w-5xl" />
         <p className="sr-only">Preparo il percorso guidato...</p>
-      </div>
+      </main>
     )
   }
 
   if (error || !guida) {
     return (
-      <div className="min-h-screen bg-[#fbfcfe] flex flex-col items-center justify-center p-8">
+      <main
+        id="contenuto-principale"
+        className="min-h-screen bg-[#fbfcfe] flex flex-col items-center justify-center p-8"
+      >
         <div
           role="alert"
           className="max-w-md bg-white border border-gray-200 border-l-[3px] border-l-red-600 rounded-md p-6"
@@ -78,13 +107,13 @@ export function GuidedMode({ farmacoId }: { farmacoId: string }) {
           <p className="text-sm text-red-800 mb-4">{error}</p>
           <Link
             href={`/farmaco/${farmacoId}`}
-            className="inline-flex items-center gap-1.5 border-b-2 border-blue-600 pb-0.5 text-sm font-semibold uppercase tracking-wider text-blue-800 hover:text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-sm"
+            className="inline-flex min-h-[44px] items-center gap-1.5 border-b-2 border-blue-700 pb-0.5 text-sm font-semibold uppercase tracking-wider text-blue-800 hover:text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-sm"
           >
-            <IconaArrowLeft size={14} />
+            <IconaArrowLeft size={14} aria-hidden="true" />
             Torna al foglio illustrativo
           </Link>
         </div>
-      </div>
+      </main>
     )
   }
 
@@ -97,9 +126,6 @@ export function GuidedMode({ farmacoId }: { farmacoId: string }) {
     ? [schermata.titolo, ...schermata.testi].join(" ")
     : ["Riepilogo", ...guida.riepilogo].join(" ")
 
-  // Palette: superfici bianche e bordi sottili nel tema normale; nero/giallo
-  // nell'alto contrasto. Le azioni primarie diventano link-azioni, l'unico
-  // bottone pieno è "Avanti" (scuro, giallo nell'alto contrasto).
   const classiContenitore = contrasto
     ? "bg-black text-yellow-100"
     : "bg-[#fbfcfe] text-gray-900"
@@ -108,23 +134,32 @@ export function GuidedMode({ farmacoId }: { farmacoId: string }) {
     : "bg-white border-gray-200 text-gray-900"
   const classiTesto = testoGrande ? "text-2xl md:text-3xl" : "text-lg md:text-xl"
   const classiAzioneAscolta = contrasto
-    ? "border-yellow-300 text-yellow-100"
+    ? "border-yellow-300 text-yellow-200"
     : "border-green-700 text-green-800"
   const classiEtichettaTecnica = contrasto
-    ? "text-yellow-100/80"
-    : "text-gray-500"
+    ? "text-yellow-200"
+    : "text-gray-600"
   const classiPulsantiAccessibilita = contrasto
-    ? "border-yellow-300 text-yellow-100"
-    : "border-gray-200 text-gray-600"
+    ? "border-yellow-300 bg-black text-yellow-100 hover:bg-yellow-300 hover:text-black"
+    : "border-gray-300 bg-white text-gray-800 hover:bg-gray-50"
   const classiPulsanteAvanti = contrasto
     ? "bg-yellow-300 text-black hover:bg-yellow-200"
     : "bg-gray-900 text-white hover:bg-gray-800"
-  const classiIconaSchermata = contrasto ? "text-yellow-100" : "text-blue-600"
+  const classiPulsanteIndietro = contrasto
+    ? "border border-yellow-300 text-yellow-100 hover:bg-yellow-300 hover:text-black"
+    : "border border-gray-300 text-gray-800 hover:bg-gray-100"
+  const classiLinkTorna = contrasto
+    ? "border-yellow-300 text-yellow-200 hover:text-yellow-100"
+    : "border-blue-700 text-blue-800 hover:text-blue-900"
+  const classiErroreTts = contrasto
+    ? "text-yellow-200 bg-black border border-yellow-300 px-3 py-2 rounded"
+    : "text-red-700"
+  const classiIconaSchermata = contrasto ? "text-yellow-200" : "text-blue-700"
 
   const vaiA = (nuovoIndice: number) => {
     stop()
     setIndice(Math.max(0, Math.min(nuovoIndice, totale - 1)))
-    window.scrollTo({ top: 0, behavior: "smooth" })
+    window.scrollTo({ top: 0, behavior: scrollBehaviorPreferito() })
   }
 
   return (
@@ -138,34 +173,36 @@ export function GuidedMode({ farmacoId }: { farmacoId: string }) {
           <div className="flex items-center gap-3">
             <Link
               href={`/farmaco/${farmacoId}`}
-              className="inline-flex items-center gap-1.5 border-b border-blue-600 pb-0.5 text-sm text-blue-800 hover:text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-sm"
+              className={`inline-flex min-h-[44px] items-center gap-1.5 border-b-2 pb-0.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-sm ${classiLinkTorna}`}
             >
-              <IconaArrowLeft size={14} />
+              <IconaArrowLeft size={16} aria-hidden="true" />
               Torna al foglio
             </Link>
-            <span className="text-sm font-medium">{guida.nome}</span>
+            <span className="text-sm font-semibold">{guida.nome}</span>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => setTestoGrande((valore) => !valore)}
+              type="button"
+              onClick={() => impostaTesto(testoGrande ? "normale" : "grande")}
               aria-pressed={testoGrande}
-              className={`inline-flex items-center gap-1.5 border px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsantiAccessibilita}`}
+              className={`inline-flex min-h-[44px] items-center gap-1.5 border px-3 py-2 text-sm font-semibold rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsantiAccessibilita}`}
             >
-              <IconaTestoGrande size={12} />
+              <IconaTestoGrande size={16} aria-hidden="true" />
               {testoGrande ? "Testo normale" : "Testo grande"}
             </button>
             <button
-              onClick={() => setContrasto((valore) => !valore)}
+              type="button"
+              onClick={toggleContrasto}
               aria-pressed={contrasto}
-              className={`inline-flex items-center gap-1.5 border px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsantiAccessibilita}`}
+              className={`inline-flex min-h-[44px] items-center gap-1.5 border px-3 py-2 text-sm font-semibold rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsantiAccessibilita}`}
             >
-              <IconaContrasto size={12} />
+              <IconaContrasto size={16} aria-hidden="true" />
               {contrasto ? "Contrasto normale" : "Alto contrasto"}
             </button>
           </div>
         </div>
         <div
-          className="h-1.5 bg-gray-200"
+          className={`h-2 ${contrasto ? "bg-gray-900 border-t border-yellow-300/60" : "bg-gray-200"}`}
           role="progressbar"
           aria-valuenow={passo}
           aria-valuemin={1}
@@ -173,21 +210,20 @@ export function GuidedMode({ farmacoId }: { farmacoId: string }) {
           aria-label="Avanzamento del percorso"
         >
           <div
-            className={`h-1.5 transition-all ${contrasto ? "bg-yellow-300" : "bg-blue-600"}`}
+            className={`h-2 transition-all ${contrasto ? "bg-yellow-300" : "bg-blue-700"}`}
             style={{ width: `${(passo / totale) * 100}%` }}
           />
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 py-8">
+      <main id="contenuto-principale" className="max-w-5xl mx-auto px-4 py-8">
         <p
-          className={`text-[10px] font-semibold uppercase tracking-wider mb-2 ${classiEtichettaTecnica}`}
+          className={`text-sm font-semibold uppercase tracking-wider mb-2 ${classiEtichettaTecnica}`}
         >
           Passo {passo} di {totale}
         </p>
 
         <section
-          aria-live="polite"
           className={`rounded-md border p-6 md:p-10 ${classiCard}`}
         >
           {schermata ? (
@@ -208,28 +244,26 @@ export function GuidedMode({ farmacoId }: { farmacoId: string }) {
 
               <div className="mt-6 flex flex-wrap items-center gap-4">
                 <button
+                  type="button"
                   onClick={() => speak(testoSchermata)}
                   disabled={ttsLoading}
-                  className={`inline-flex items-center gap-1.5 border-b-2 pb-0.5 text-sm font-semibold uppercase tracking-wider hover:opacity-80 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-green-500 rounded-sm ${classiAzioneAscolta}`}
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 border-b-2 px-1 py-2 text-sm font-semibold uppercase tracking-wider hover:opacity-80 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-green-500 rounded-sm ${classiAzioneAscolta}`}
                 >
-                  <IconaVolume2 size={14} />
+                  <IconaVolume2 size={16} aria-hidden="true" />
                   {ttsLoading ? "Preparo l'audio..." : speaking ? "Riascolta" : "Ascolta"}
                 </button>
-                {speaking && (
+                {(speaking || ttsLoading) && (
                   <button
+                    type="button"
                     onClick={stop}
-                    className={`px-3 py-1.5 border rounded-sm text-sm font-medium focus:outline-none focus:ring-2 focus:ring-gray-400 ${
-                      contrasto
-                        ? "border-yellow-300 text-yellow-100"
-                        : "border-gray-300 text-gray-700"
-                    }`}
+                    className={`min-h-[44px] px-4 py-2 border rounded-md text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-gray-400 ${classiPulsanteIndietro}`}
                   >
                     Ferma
                   </button>
                 )}
               </div>
               {ttsError && (
-                <p role="alert" className="text-sm text-red-600 mt-2">
+                <p role="alert" className={`text-sm mt-3 ${classiErroreTts}`}>
                   {ttsError}
                 </p>
               )}
@@ -238,34 +272,36 @@ export function GuidedMode({ farmacoId }: { farmacoId: string }) {
                 <details
                   key={`${fonte.blocco_id ?? "fonte"}-${posizione}`}
                   className={`mt-6 rounded-md border p-4 text-sm ${
-                    contrasto ? "border-yellow-300" : "border-gray-200 bg-gray-50"
+                    contrasto ? "border-yellow-300 bg-black" : "border-gray-200 bg-gray-50"
                   }`}
                 >
-                  <summary className="cursor-pointer font-medium">
+                  <summary className="cursor-pointer font-semibold py-1">
                     Vedi la fonte nel foglio illustrativo
                   </summary>
-                  <blockquote className="mt-3 italic border-l-2 border-gray-300 pl-3">
+                  <blockquote className="mt-3 italic border-l-2 border-gray-400 pl-3">
                     “{fonte.testo_evidenziato}”
                   </blockquote>
-                  <p className={`mt-2 text-xs ${classiEtichettaTecnica}`}>
+                  <p className={`mt-2 text-sm ${classiEtichettaTecnica}`}>
                     {fonte.sezione}
                     {fonte.paragrafo ? `, ${fonte.paragrafo}` : ""}
                   </p>
-                  <Link
-                    href={`/farmaco/${farmacoId}?fonte=${encodeURIComponent(
-                      fonte.blocco_id ?? ""
-                    )}`}
-                    className="inline-block mt-3 underline underline-offset-2"
-                  >
-                    Apri nel foglio originale
-                  </Link>
+                  {fonte.blocco_id && (
+                    <Link
+                      href={`/farmaco/${farmacoId}?fonte=${encodeURIComponent(
+                        fonte.blocco_id
+                      )}`}
+                      className="inline-flex min-h-[44px] items-center mt-2 underline underline-offset-2 font-semibold"
+                    >
+                      Apri nel foglio originale
+                    </Link>
+                  )}
                 </details>
               ))}
             </>
           ) : (
             <>
               <div className="mb-4" aria-hidden="true">
-                <IconaCheckCircle size={32} className={contrasto ? "text-yellow-100" : "text-green-700"} />
+                <IconaCheckCircle size={32} className={contrasto ? "text-yellow-200" : "text-green-700"} />
               </div>
               <h1
                 ref={titoloRef}
@@ -275,34 +311,40 @@ export function GuidedMode({ farmacoId }: { farmacoId: string }) {
                 Riepilogo
               </h1>
               <ul className={`${classiTesto} space-y-3 list-disc pl-6`}>
-                {guida.riepilogo.map((frase) => (
-                  <li key={frase}>{frase}</li>
+                {guida.riepilogo.map((frase, i) => (
+                  <li key={`${i}-${frase}`}>{frase}</li>
                 ))}
               </ul>
 
               <div className="mt-8 flex flex-wrap items-center gap-4">
                 <button
+                  type="button"
                   onClick={() => speak(testoSchermata)}
                   disabled={ttsLoading}
-                  className={`inline-flex items-center gap-1.5 border-b-2 pb-0.5 text-sm font-semibold uppercase tracking-wider hover:opacity-80 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-green-500 rounded-sm ${classiAzioneAscolta}`}
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 border-b-2 px-1 py-2 text-sm font-semibold uppercase tracking-wider hover:opacity-80 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-green-500 rounded-sm ${classiAzioneAscolta}`}
                 >
-                  <IconaVolume2 size={14} />
+                  <IconaVolume2 size={16} aria-hidden="true" />
                   {ttsLoading ? "Preparo l'audio..." : speaking ? "Riascolta" : "Ascolta tutto"}
                 </button>
+                {(speaking || ttsLoading) && (
+                  <button
+                    type="button"
+                    onClick={stop}
+                    className={`min-h-[44px] px-4 py-2 border rounded-md text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-gray-400 ${classiPulsanteIndietro}`}
+                  >
+                    Ferma
+                  </button>
+                )}
                 <Link
                   href={`/scheda/${farmacoId}`}
-                  className={`inline-flex items-center gap-1.5 border-b-2 pb-0.5 text-sm font-semibold uppercase tracking-wider hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-sm ${
-                    contrasto
-                      ? "border-yellow-300 text-yellow-100"
-                      : "border-blue-600 text-blue-800"
-                  }`}
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 border-b-2 px-1 py-2 text-sm font-semibold uppercase tracking-wider hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-sm ${classiLinkTorna}`}
                 >
-                  <IconaShare size={14} />
+                  <IconaShare size={16} aria-hidden="true" />
                   Invia a un familiare
                 </Link>
               </div>
               {ttsError && (
-                <p role="alert" className="text-sm text-red-600 mt-2">
+                <p role="alert" className={`text-sm mt-3 ${classiErroreTts}`}>
                   {ttsError}
                 </p>
               )}
@@ -310,38 +352,41 @@ export function GuidedMode({ farmacoId }: { farmacoId: string }) {
           )}
         </section>
 
-        <nav className="mt-6 flex items-center justify-between gap-3">
+        <nav
+          aria-label="Navigazione percorso guidato"
+          className="mt-6 flex items-center justify-between gap-3"
+        >
           <button
+            type="button"
             onClick={() => vaiA(indice - 1)}
             disabled={indice === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm text-gray-600 hover:text-gray-900 disabled:opacity-40 rounded-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className={`inline-flex min-h-[44px] items-center gap-1.5 px-4 py-2 text-sm font-semibold disabled:opacity-40 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsanteIndietro}`}
           >
-            <IconaArrowLeft size={14} />
+            <IconaArrowLeft size={16} aria-hidden="true" />
             Indietro
           </button>
           {!riepilogo ? (
             <button
+              type="button"
               onClick={() => vaiA(indice + 1)}
-              className={`inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold uppercase tracking-wider rounded-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsanteAvanti}`}
+              className={`inline-flex min-h-[44px] items-center gap-2 px-5 py-2.5 text-sm font-semibold uppercase tracking-wider rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsanteAvanti}`}
             >
               {indice === schermate.length - 1 ? "Vedi il riepilogo" : "Avanti"}
-              <IconaArrowRight size={14} />
+              <IconaArrowRight size={16} aria-hidden="true" />
             </button>
           ) : (
             <Link
               href={`/farmaco/${farmacoId}`}
-              className={`inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold uppercase tracking-wider rounded-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsanteAvanti}`}
+              className={`inline-flex min-h-[44px] items-center gap-2 px-5 py-2.5 text-sm font-semibold uppercase tracking-wider rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsanteAvanti}`}
             >
               Torna al foglio
-              <IconaArrowRight size={14} />
+              <IconaArrowRight size={16} aria-hidden="true" />
             </Link>
           )}
         </nav>
 
         <p
-          className={`text-xs mt-8 text-center ${
-            contrasto ? "text-yellow-100/70" : "text-gray-500"
-          }`}
+          className={`text-sm mt-8 text-center ${classiEtichettaTecnica}`}
         >
           La guida riporta il testo del foglio illustrativo AIFA. Non sostituisce
           il medico o il farmacista.
