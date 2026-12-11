@@ -40,6 +40,7 @@ REPORT.md
 
 # Report generato dalla pipeline
 backend/data/report.md
+backend/data/rag_quarantine.jsonl
 
 # Export locale dei log
 logs*.jsonl

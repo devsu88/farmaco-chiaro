@@ -66,6 +66,20 @@ SINONIMI = {
     "sangue": ["emorragia", "sanguinamento", "piastrine"],
     "troppo": ["sovradosaggio", "eccessiva", "eccessivo", "overdose", "elevate"],
     "doppia": ["sovradosaggio", "eccessiva", "overdose", "dimenticanza"],
+    "compressa": ["compresse"],
+    "compresse": ["compressa"],
+    "capsula": ["capsule"],
+    "capsule": ["capsula"],
+    "goccia": ["gocce"],
+    "gocce": ["goccia"],
+    "effetto": ["effetti"],
+    "effetti": ["effetto"],
+    "sintomo": ["sintomi"],
+    "sintomi": ["sintomo"],
+    "dose": ["dosi", "posologia", "dosaggio"],
+    "dosi": ["dose", "posologia", "dosaggio"],
+    "conserva": ["conservare", "conservi", "conservazione", "scadenza", "temperatura"],
+    "conservare": ["conserva", "conservi", "conservazione", "scadenza", "temperatura"],
 }
 
 # Pesi di sezione per la ricerca in home: un sintomo cercato dall'utente deve
@@ -107,7 +121,7 @@ SECTION_INTENT_RULES: list[tuple[re.Pattern[str], set[str], set[str], float]] = 
         2.0,
     ),
     (
-        re.compile(r"\b(conservare|conservazione|scadenza|frigorifero)\b"),
+        re.compile(r"\b(conserva\w*|conservi|scadenza|frigorifero)\b"),
         {"conservazione"},
         {"conservazione"},
         2.2,
@@ -180,7 +194,10 @@ def tokenizza(query: str) -> list[str]:
 def _precompute_chunk_tokens(chunks: list[dict[str, Any]]) -> None:
     """Precalcola i contatori di token per ogni chunk per BM25 a confine di parola."""
     for chunk in chunks:
-        testo_norm = _normalizza_testo(str(chunk.get("testo", "")))
+        prefisso = str(chunk.get("contesto_prefisso") or "").strip()
+        testo_raw = str(chunk.get("testo", ""))
+        testo_indicizzato = f"{prefisso}\n{testo_raw}" if prefisso else testo_raw
+        testo_norm = _normalizza_testo(testo_indicizzato)
         titolo_norm = _normalizza_testo(
             " ".join(
                 str(chunk.get(campo, ""))
@@ -441,6 +458,7 @@ def _chunk_to_result(
         "testo": blocco.get("testo") or chunk.get("testo", ""),
         "chunk_id": chunk.get("chunk_id", ""),
         "chunk": chunk.get("testo", ""),
+        "contesto_prefisso": chunk.get("contesto_prefisso", ""),
         "score_bm25": round(score_bm25, 4),
         "score_dense": round(score_dense, 4),
         "score": round(max(score_bm25, score_dense * 10), 4),
@@ -640,8 +658,16 @@ def _farmaci_lessicali(query: str) -> list[dict[str, Any]]:
 
     query_spaced = f" {' '.join(raw_tokens)} " if raw_tokens else ""
 
+    termini_query_set = set(termini_query)
+    generic_brand_words = {
+        "acido", "acqua", "soluzione", "crema", "gocce", "compresse",
+        "capsule", "polvere", "sciroppo", "spray", "gel", "sodio", "calcio",
+        "potassio", "magnesio", "ferro", "vitamina", "vaccino", "elettrolitica",
+    }
+
     # Include anche farmaci con match su nome o principio attivo anche se la
-    # query è un prefisso breve (es. "tachi", "ibup").
+    # query è un prefisso breve (es. "tachi", "ibup") o una domanda che nomina
+    # il farmaco (es. "Cialis ha interazioni con altri medicinali?").
     for farmaco_id, info in _home_meta.items():
         nome_norm = info["nome_norm"]
         pa_norm = info["pa_norm"]
@@ -652,12 +678,20 @@ def _farmaci_lessicali(query: str) -> list[dict[str, Any]]:
             nome_norm.startswith(query_norm) or _match_exact_words(raw_tokens, nome_tokens)
         )
         is_nome_prefix = bool(raw_tokens) and _match_prefix_words(raw_tokens, nome_tokens)
+        is_nome_mentioned = (
+            len(termini_query) >= 2
+            and bool(nome_tokens)
+            and len(nome_tokens[0]) >= 4
+            and not nome_tokens[0].isdigit()
+            and nome_tokens[0] not in generic_brand_words
+            and nome_tokens[0] in termini_query_set
+        )
         is_pa_exact = bool(raw_tokens) and (
             pa_norm.startswith(query_norm) or _match_exact_words(raw_tokens, pa_tokens)
         )
         is_pa_prefix = bool(raw_tokens) and _match_prefix_words(raw_tokens, pa_tokens)
 
-        if not (is_nome_prefix or is_pa_prefix or farmaco_id in candidati):
+        if not (is_nome_prefix or is_nome_mentioned or is_pa_prefix or farmaco_id in candidati):
             continue
 
         score = punteggi.get(farmaco_id, 0.0)
@@ -691,6 +725,9 @@ def _farmaci_lessicali(query: str) -> list[dict[str, Any]]:
         elif is_pa_prefix:
             score += 50.0
             motivo = "Corrispondenza nel principio attivo"
+        elif is_nome_mentioned:
+            score += 65.0
+            motivo = "Corrispondenza nei testi e nel titolo del foglio illustrativo"
         elif frase_in_indicazioni or match_indicazioni.get(farmaco_id):
             motivo = "Corrispondenza nelle indicazioni del foglio illustrativo"
 

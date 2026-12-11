@@ -1,18 +1,25 @@
-"""Costruisce l'indice Qdrant dei chunk, con cache riprendibile degli embedding.
+"""Costruisce l'indice Qdrant dei chunk, con cache content-hashed e alias swap.
 
 I vettori sono salvati in ``data/rag/embeddings/`` in append a ogni blocco: se
 il processo muore (rate limit, crash) gli embedding già pagati restano su disco
 e il run successivo riparte da lì.
 
-La cache è indicizzata per ``chunk_id``, non per posizione: possiamo quindi
-filtrare o riordinare i chunk (es. deduplica dei fogli duplicati) senza
-richiamare l'API di embedding.
+La cache è indicizzata per ``(chunk_id, text_hash)`` (dove ``text_hash`` è
+l'hash SHA-256 del testo contestualizzato): il riordino o la deduplica riusano
+i vettori, mentre una modifica reale del testo del chunk provoca il ricalcolo
+automatico dell'embedding.
+
+Su server Qdrant remoto (``http://``/``https://``), la pubblicazione crea una
+collection fisica versionata, verifica il conteggio punti ed esegue uno swap
+atomico dell'alias ``collection`` senza downtime.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
@@ -23,6 +30,8 @@ from aifa_rag import config
 from aifa_rag.chunk import contextualize
 from aifa_rag.embeddings import embed_texts
 from aifa_rag.store import COLLECTION_NAME, connect
+
+logger = logging.getLogger(__name__)
 
 WRITE_BATCH = 256
 VECTORS_FILE = "vectors.f32"
@@ -37,7 +46,16 @@ def _embedding_text(chunk: dict) -> str:
         str(chunk.get("sezione_titolo", "")),
         str(chunk.get("sottosezione_titolo", "")),
         str(chunk.get("testo", "")),
+        contesto_prefisso=str(chunk.get("contesto_prefisso", "")),
     )
+
+
+def _chunk_text_hash(chunk: dict) -> str:
+    return hashlib.sha256(_embedding_text(chunk).encode("utf-8")).hexdigest()[:16]
+
+
+def _cache_key(chunk: dict) -> tuple[str, str]:
+    return str(chunk["chunk_id"]), _chunk_text_hash(chunk)
 
 
 def _reset(cache_dir: Path) -> None:
@@ -45,8 +63,8 @@ def _reset(cache_dir: Path) -> None:
         (cache_dir / name).unlink(missing_ok=True)
 
 
-def _load_cache(cache_dir: Path) -> tuple[list[str], np.ndarray, int] | None:
-    """Carica ``(ids, vectors, dim)``; azzera la cache se non è coerente."""
+def _load_cache(cache_dir: Path) -> tuple[list[tuple[str, str]], np.ndarray, int] | None:
+    """Carica ``(keys, vectors, dim)``; azzera la cache se non è coerente."""
     vectors_path = cache_dir / VECTORS_FILE
     ids_path = cache_dir / IDS_FILE
     manifest_path = cache_dir / MANIFEST_FILE
@@ -57,11 +75,12 @@ def _load_cache(cache_dir: Path) -> tuple[list[str], np.ndarray, int] | None:
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         dim = int(manifest["dim"])
-        ids = [
-            json.loads(line)["chunk_id"]
-            for line in ids_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
+        keys: list[tuple[str, str]] = []
+        for line in ids_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            keys.append((str(row["chunk_id"]), str(row.get("text_hash", ""))))
     except (KeyError, ValueError, json.JSONDecodeError):
         _reset(cache_dir)
         return None
@@ -70,7 +89,7 @@ def _load_cache(cache_dir: Path) -> tuple[list[str], np.ndarray, int] | None:
         _reset(cache_dir)
         return None
 
-    expected = len(ids) * dim * 4
+    expected = len(keys) * dim * 4
     size = vectors_path.stat().st_size
     if size != expected:
         # Un crash durante una scrittura può lasciare una coda parziale.
@@ -81,7 +100,7 @@ def _load_cache(cache_dir: Path) -> tuple[list[str], np.ndarray, int] | None:
             handle.truncate(expected)
 
     data = np.fromfile(vectors_path, dtype=np.float32)
-    return ids, data.reshape(-1, dim), dim
+    return keys, data.reshape(-1, dim), dim
 
 
 def _ensure_embeddings(
@@ -89,20 +108,20 @@ def _ensure_embeddings(
     cache_dir: Path,
     batch_size: int = config.EMBED_BATCH_SIZE,
 ) -> np.ndarray:
-    """Restituisce i vettori normalizzati, embeddando solo i chunk mancanti."""
+    """Restituisce i vettori normalizzati, embeddando solo i chunk mancanti o modificati."""
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache = _load_cache(cache_dir)
     if cache is None:
-        ids: list[str] = []
+        keys: list[tuple[str, str]] = []
         vectors = np.empty((0, 0), dtype=np.float32)
         dim = 0
     else:
-        ids, vectors, dim = cache
+        keys, vectors, dim = cache
 
-    position = {chunk_id: index for index, chunk_id in enumerate(ids)}
-    missing = [
-        chunk for chunk in chunks if str(chunk["chunk_id"]) not in position
-    ]
+    position: dict[tuple[str, str], int] = {
+        key: index for index, key in enumerate(keys)
+    }
+    missing = [chunk for chunk in chunks if _cache_key(chunk) not in position]
 
     if missing:
         vectors_path = cache_dir / VECTORS_FILE
@@ -127,20 +146,23 @@ def _ensure_embeddings(
                 array.tofile(vectors_out)
                 vectors_out.flush()
 
-                for chunk in batch:
-                    ids_out.write(json.dumps({"chunk_id": str(chunk["chunk_id"])}) + "\n")
+                batch_keys = [_cache_key(chunk) for chunk in batch]
+                for chunk_id, text_hash in batch_keys:
+                    ids_out.write(
+                        json.dumps({"chunk_id": chunk_id, "text_hash": text_hash}) + "\n"
+                    )
                 ids_out.flush()
 
                 vectors = np.vstack([vectors, array]) if vectors.size else array
-                for offset, chunk in enumerate(batch):
-                    position[str(chunk["chunk_id"])] = len(ids) + offset
-                ids.extend(str(chunk["chunk_id"]) for chunk in batch)
+                for offset, key in enumerate(batch_keys):
+                    position[key] = len(keys) + offset
+                keys.extend(batch_keys)
 
                 manifest_path.write_text(
                     json.dumps(
                         {
                             "dim": dim,
-                            "count": len(ids),
+                            "count": len(keys),
                             "model": config.EMBEDDING_MODEL,
                         }
                     )
@@ -153,10 +175,48 @@ def _ensure_embeddings(
 
     out = np.empty((len(chunks), dim), dtype=np.float32)
     for row, chunk in enumerate(chunks):
-        out[row] = vectors[position[str(chunk["chunk_id"])]]
+        out[row] = vectors[position[_cache_key(chunk)]]
     norms = np.linalg.norm(out, axis=1, keepdims=True)
     out /= np.maximum(norms, 1e-12)
     return out
+
+
+def _physical_collection_name(alias: str, chunks_digest: str) -> str:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    return f"{alias}__{stamp}_{chunks_digest[:8]}"
+
+
+def _swap_remote_alias(client, alias: str, new_physical: str) -> str | None:
+    """Punta l'alias ``alias`` alla collection fisica ``new_physical`` in modo atomico."""
+    aliases_resp = client.get_aliases()
+    existing_alias = next(
+        (item for item in getattr(aliases_resp, "aliases", []) if item.alias_name == alias),
+        None,
+    )
+    previous_collection = (
+        existing_alias.collection_name if existing_alias is not None else None
+    )
+
+    # Migrazione one-shot se `alias` esiste come collection fisica diretta (pre-alias).
+    if existing_alias is None and client.collection_exists(alias):
+        logger.info("Migrazione collection diretta '%s' verso alias -> '%s'", alias, new_physical)
+        client.delete_collection(alias)
+
+    ops = []
+    if existing_alias is not None:
+        ops.append(
+            models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=alias))
+        )
+    ops.append(
+        models.CreateAliasOperation(
+            create_alias=models.CreateAlias(
+                collection_name=new_physical,
+                alias_name=alias,
+            )
+        )
+    )
+    client.update_collection_aliases(change_alias_operations=ops)
+    return previous_collection
 
 
 def _write_qdrant(
@@ -165,30 +225,38 @@ def _write_qdrant(
     location: str,
     api_key: str = "",
     collection: str = COLLECTION_NAME,
-) -> int:
+    chunks_digest: str = "",
+) -> tuple[int, str]:
     client = connect(location, api_key)
+    is_remote = location.startswith(("http://", "https://"))
+    target_collection = (
+        _physical_collection_name(collection, chunks_digest or "manual")
+        if is_remote
+        else collection
+    )
+
     try:
-        if client.collection_exists(collection):
-            client.delete_collection(collection)
+        if not is_remote and client.collection_exists(target_collection):
+            client.delete_collection(target_collection)
         client.create_collection(
-            collection_name=collection,
+            collection_name=target_collection,
             vectors_config=models.VectorParams(
                 size=int(vectors.shape[1]), distance=models.Distance.COSINE
             ),
         )
         # Qdrant Cloud rifiuta i filtri sui payload senza indice keyword;
         # la modalità embedded (usata dai test) non supporta gli indici.
-        if location.startswith(("http://", "https://")):
+        if is_remote:
             for field in ("farmaco_id", "drug_id", "sezione_key", "tipo"):
                 client.create_payload_index(
-                    collection_name=collection,
+                    collection_name=target_collection,
                     field_name=field,
                     field_schema=models.PayloadSchemaType.KEYWORD,
                 )
         for start in range(0, len(chunks), WRITE_BATCH):
             batch = chunks[start : start + WRITE_BATCH]
             client.upsert(
-                collection_name=collection,
+                collection_name=target_collection,
                 points=[
                     models.PointStruct(
                         id=str(uuid5(NAMESPACE_URL, str(chunk["chunk_id"]))),
@@ -198,9 +266,24 @@ def _write_qdrant(
                     for offset, chunk in enumerate(batch)
                 ],
             )
+        if is_remote:
+            uploaded = int(client.count(collection_name=target_collection, exact=True).count)
+            if uploaded != len(chunks):
+                raise RuntimeError(
+                    f"Conteggio punti incoerente in '{target_collection}': "
+                    f"attesi {len(chunks)}, trovati {uploaded}"
+                )
+            prev = _swap_remote_alias(client, collection, target_collection)
+            if prev:
+                logger.info(
+                    "Alias '%s' aggiornato: '%s' -> '%s' (precedente conservata per rollback)",
+                    collection,
+                    prev,
+                    target_collection,
+                )
     finally:
         client.close()
-    return len(chunks)
+    return len(chunks), target_collection
 
 
 def _write_meta(
@@ -209,23 +292,22 @@ def _write_meta(
     chunks: list[dict],
     dim: int,
     collection: str,
+    physical_collection: str = "",
 ) -> None:
     digest = hashlib.sha256(chunks_path.read_bytes()).hexdigest()
     meta_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "model": config.EMBEDDING_MODEL,
+        "dim": dim,
+        "count": len(chunks),
+        "chunks_sha256": digest,
+        "collection": collection,
+        "farmaci": len({chunk.get("farmaco_id") for chunk in chunks}),
+    }
+    if physical_collection and physical_collection != collection:
+        payload["physical_collection"] = physical_collection
     meta_path.write_text(
-        json.dumps(
-            {
-                "model": config.EMBEDDING_MODEL,
-                "dim": dim,
-                "count": len(chunks),
-                "chunks_sha256": digest,
-                "collection": collection,
-                "farmaci": len({chunk.get("farmaco_id") for chunk in chunks}),
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
 
@@ -247,8 +329,23 @@ def build_index(
     if not chunks:
         return 0
 
+    digest = hashlib.sha256(chunks_path.read_bytes()).hexdigest()
     vectors = _ensure_embeddings(chunks, cache_dir, batch_size)
-    written = _write_qdrant(chunks, vectors, location, api_key, collection)
+    written, physical = _write_qdrant(
+        chunks,
+        vectors,
+        location,
+        api_key,
+        collection,
+        chunks_digest=digest,
+    )
     if meta_path is not None:
-        _write_meta(meta_path, chunks_path, chunks, int(vectors.shape[1]), collection)
+        _write_meta(
+            meta_path,
+            chunks_path,
+            chunks,
+            int(vectors.shape[1]),
+            collection,
+            physical_collection=physical,
+        )
     return written

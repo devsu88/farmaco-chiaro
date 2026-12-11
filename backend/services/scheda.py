@@ -1,6 +1,7 @@
 """Scheda condivisibile: composizione deterministica per il caregiver."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from app import farmaci
@@ -14,27 +15,55 @@ DISCLAIMER = (
 )
 
 
+def _primo_testo(schermata: dict[str, Any] | None) -> str:
+    if not schermata:
+        return ""
+    testi = schermata.get("testi") or []
+    return str(testi[0]) if testi else ""
+
+
+def _dedupe_fonti(fonti: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    viste: set[tuple[Any, ...]] = set()
+    uniche: list[dict[str, Any]] = []
+    for fonte in fonti:
+        chiave = (
+            fonte.get("blocco_id"),
+            fonte.get("sezione"),
+            fonte.get("testo_evidenziato"),
+        )
+        if chiave in viste:
+            continue
+        viste.add(chiave)
+        uniche.append(fonte)
+    return uniche
+
+
 def scheda(farmaco_id: str) -> dict[str, Any]:
-    """Compone la scheda del farmaco riusando guida e scenari."""
+    """Compone la scheda del farmaco riusando guida e scenari in parallelo."""
     farmaco = farmaci.require(farmaco_id)
-    percorso = guida(farmaco_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut_guida = pool.submit(guida, farmaco_id)
+        fut_dimenticanza = pool.submit(risolvi_scenario, "dose_dimenticata", farmaco_id)
+        percorso = fut_guida.result()
+        dimenticanza = fut_dimenticanza.result()
+
     per_id = {schermata["id"]: schermata for schermata in percorso["schermate"]}
 
     sezioni = {
-        "a_cosa_serve": per_id.get("a_cosa_serve", {}).get("testi", [""])[0],
-        "come_si_prende": per_id.get("come_si_prende", {}).get("testi", [""])[0],
-        "cosa_non_fare": per_id.get("cosa_non_fare", {}).get("testi", [""])[0],
-        "quando_medico": per_id.get("quando_medico", {}).get("testi", [""])[0],
+        "a_cosa_serve": _primo_testo(per_id.get("a_cosa_serve")),
+        "come_si_prende": _primo_testo(per_id.get("come_si_prende")),
+        "cosa_non_fare": _primo_testo(per_id.get("cosa_non_fare")),
+        "quando_medico": _primo_testo(per_id.get("quando_medico")),
     }
 
-    dimenticanza = risolvi_scenario("dose_dimenticata", farmaco_id)
-
-    fonti = [
+    fonti_grezze = [
         fonte
         for schermata in percorso["schermate"]
-        for fonte in schermata["fonti"]
+        for fonte in schermata.get("fonti") or []
     ]
-    fonti.extend(dimenticanza["fonti"])
+    fonti_grezze.extend(dimenticanza.get("fonti") or [])
+    fonti = _dedupe_fonti(fonti_grezze)
 
     return {
         "farmaco_id": farmaco_id,

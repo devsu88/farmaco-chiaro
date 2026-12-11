@@ -142,3 +142,10 @@ def test_guida_usa_il_retrieval_semantico(monkeypatch):
 def test_guida_farmaco_inesistente():
     with pytest.raises(KeyError):
         guida("farmaco_inesistente")
+
+
+@pytest.mark.parametrize("farmaco_id", FARMACI)
+def test_guida_non_duplica_blocco_id_tra_schermate(farmaco_id):
+    risultato = guida(farmaco_id)
+    blocco_ids = [s["fonti"][0]["blocco_id"] for s in risultato["schermate"]]
+    assert len(blocco_ids) == len(set(blocco_ids))

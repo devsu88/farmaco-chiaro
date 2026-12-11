@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Any
 
 PAROLE_VUOTE = {
@@ -47,7 +48,7 @@ def _frasi_con_offset(testo: str) -> list[tuple[int, int, str]]:
             continue
         fine = inizio + len(parte)
         cursore = fine
-        if len(parte.strip()) >= 25:
+        if len(parte.strip()) >= 8:
             frasi.append((inizio, fine, parte.strip()))
     return frasi
 
@@ -168,7 +169,6 @@ def finestra_dose(
         "dimentic",
         "eccipienti",
         "contiene",
-        "non superare",
         "non usi",
         "non prenda",
         "non deve",
@@ -196,6 +196,13 @@ def finestra_dose(
             continue
         if any(chiave in basso for chiave in escludi):
             continue
+        # Consente "non superare" solo se nella stessa frase compare prima una
+        # posologia positiva esplicita (es. "Prenda 1 compressa ogni 6 ore, non
+        # superare 3 compresse al giorno"), scartando divieti isolati.
+        if "non superare" in basso:
+            prima = basso.split("non superare", 1)[0]
+            if not (DOSE_RE.search(prima) and any(chiave in prima for chiave in contesto)):
+                continue
         fine = frasi[indice][1]
         for _, f_fine, _ in frasi[indice + 1 : indice + max_frasi]:
             if f_fine - inizio > max_caratteri:
@@ -205,12 +212,14 @@ def finestra_dose(
     return ""
 
 
+@lru_cache(maxsize=2048)
+def _parola_pattern(parola_lower: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!\w){re.escape(parola_lower)}(?!\w)")
+
+
 def _parola_presente(testo_lower: str, parola: str) -> bool:
-    """Confronto a parola intera: "ore" non deve combaciare con "dolore"."""
-    return re.search(
-        rf"(?<!\w){re.escape(parola.lower())}(?!\w)",
-        testo_lower,
-    ) is not None
+    """Confronto a parola intera precompilato: "ore" non combacia con "dolore"."""
+    return _parola_pattern(parola.lower()).search(testo_lower) is not None
 
 
 def conta_parole_chiave(testo: str, parole: tuple[str, ...] | list[str]) -> int:
@@ -249,22 +258,31 @@ def finestra_frasi(
             fine = f_fine
         return testo[inizio:fine].strip()
 
+    # Precalcola per ogni frase il bitmask/set delle parole chiave presenti una
+    # sola volta: valutare tutte le finestre contigue [i..j] diventa O(N*max_frasi)
+    # senza rieseguire regex sui testi concatenati.
+    hit_per_frase = [
+        {parola for parola in parole if _parola_presente(frase.lower(), parola)}
+        for _, _, frase in frasi
+    ]
+
     migliore_testo = ""
     migliore_punteggio = -1
     for inizio_indice in range(len(frasi)):
+        inizio = frasi[inizio_indice][0]
+        trovate: set[str] = set()
         for numero in range(1, max_frasi + 1):
             fine_indice = inizio_indice + numero
             if fine_indice > len(frasi):
                 break
-            inizio = frasi[inizio_indice][0]
             fine = frasi[fine_indice - 1][1]
             if fine - inizio > max_caratteri:
                 break
-            candidato = testo[inizio:fine].strip()
-            punteggio = conta_parole_chiave(candidato, parole)
+            trovate |= hit_per_frase[fine_indice - 1]
+            punteggio = len(trovate)
             if punteggio > migliore_punteggio:
                 migliore_punteggio = punteggio
-                migliore_testo = candidato
+                migliore_testo = testo[inizio:fine].strip()
 
     return migliore_testo or testo[:max_caratteri].strip()
 
@@ -298,17 +316,25 @@ def estrai_estratto(testo: str, query: str, max_caratteri: int = 1800) -> str:
     indice_migliore = punteggi[0][1]
     inizio, fine, _ = frasi[indice_migliore]
 
-    # Allarga la finestra alle frasi contigue, se restano nel limite.
-    for direzione in (-1, 1):
-        indice = indice_migliore + direzione
-        while 0 <= indice < len(frasi):
-            f_inizio, f_fine, _ = frasi[indice]
-            nuovo_inizio = min(inizio, f_inizio)
-            nuovo_fine = max(fine, f_fine)
-            if nuovo_fine - nuovo_inizio > max_caratteri:
-                break
-            inizio, fine = nuovo_inizio, nuovo_fine
-            indice += direzione
+    # Allarga la finestra in modo bilanciato (avanti e indietro alternati), così
+    # le istruzioni operative che seguono l'avvertenza non vengono tagliate.
+    sinistra = indice_migliore - 1
+    destra = indice_migliore + 1
+    avanzato = True
+    while avanzato:
+        avanzato = False
+        if destra < len(frasi):
+            _, f_fine, _ = frasi[destra]
+            if f_fine - inizio <= max_caratteri:
+                fine = f_fine
+                destra += 1
+                avanzato = True
+        if sinistra >= 0:
+            f_inizio, _, _ = frasi[sinistra]
+            if fine - f_inizio <= max_caratteri:
+                inizio = f_inizio
+                sinistra -= 1
+                avanzato = True
 
     return testo[inizio:fine].strip() or testo[:max_caratteri]
 
@@ -462,10 +488,12 @@ def valida_fonte(
 
     for blocco in candidati:
         testo = blocco.get("testo", "")
-        if span.lower() in testo.lower():
+        pos = testo.lower().find(span.lower())
+        if pos != -1:
+            span_originale = testo[pos : pos + len(span)]
             span_raffinato = affina_span(
                 testo,
-                span,
+                span_originale,
                 query=query,
                 risposta=risposta,
             )

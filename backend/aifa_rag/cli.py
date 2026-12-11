@@ -15,7 +15,7 @@ from aifa_rag.chunk import (
     section_rows,
     write_chunks,
 )
-from aifa_rag.evaluate import evaluate, load_qa
+from aifa_rag.evaluate import evaluate, evaluate_runtime, load_qa
 from aifa_rag.fetch import run_fetch
 from aifa_rag.index import build_index
 from aifa_rag.manifest import (
@@ -23,6 +23,7 @@ from aifa_rag.manifest import (
     fetch_manifest,
     parse_confezioni,
     read_jsonl,
+    validate_leaflet_coherence,
     write_jsonl,
 )
 from aifa_rag.markdown import split_leaflets, write_markdown
@@ -104,26 +105,58 @@ def cmd_markdown(args: argparse.Namespace) -> None:
     print(f"fogli scritti: {written} | testi mancanti: {missing} | senza fogli: {empty}")
 
 
-def _select_leaflets(md_dir: Path) -> list[tuple[Path, list]]:
-    """Sceglie un solo file per ``(drug_id, foglio)``.
+def _select_leaflets(
+    md_dir: Path,
+    quarantine_path: Path | None = None,
+) -> list[tuple[Path, list]]:
+    """Sceglie un solo file coerente per ``(drug_id, foglio)``.
 
-    Alcuni farmaci hanno due file con lo stesso titolo di foglio (duplicati
-    AIFA). Teniamo quello con più chunk, che è il più completo.
+    1. Scarta in quarantena i foglietti in cui il testo estratto non è coerente
+       con nome o principi attivi del manifest AIFA.
+    2. Tra file duplicati con lo stesso titolo tiene quello con più chunk.
     """
     by_key: dict[tuple[str, str], list[tuple[Path, list]]] = {}
+    quarantined: list[dict] = []
+
     for path in sorted(md_dir.glob("*/*.md")):
         chunks = build_chunks(path)
         if not chunks:
             continue
-        key = (chunks[0].drug_id, chunks[0].foglio)
+        first = chunks[0]
+        full_text = " ".join(c.testo for c in chunks)
+        coherent, motivo = validate_leaflet_coherence(
+            {"nome": first.nome, "principi_attivi": first.principi_attivi},
+            first.foglio,
+            full_text,
+        )
+        if not coherent:
+            quarantined.append(
+                {
+                    "path": str(path),
+                    "farmaco_id": first.farmaco_id,
+                    "drug_id": first.drug_id,
+                    "nome": first.nome,
+                    "principi_attivi": first.principi_attivi,
+                    "foglio": first.foglio,
+                    "motivo": motivo,
+                }
+            )
+            continue
+        key = (first.drug_id, first.foglio)
         by_key.setdefault(key, []).append((path, chunks))
+
+    if quarantine_path is not None:
+        write_jsonl(quarantined, quarantine_path)
+        if quarantined:
+            print(f"quarantena: {len(quarantined)} fogli incoerenti -> {quarantine_path}")
+
     return [
         max(items, key=lambda item: len(item[1])) for items in by_key.values()
     ]
 
 
 def cmd_chunk(args: argparse.Namespace) -> None:
-    chosen = _select_leaflets(config.MARKDOWN_DIR)
+    chosen = _select_leaflets(config.MARKDOWN_DIR, quarantine_path=config.QUARANTINE_FILE)
     chunks = []
     sections: list[dict] = []
     for path, leaflet_chunks in chosen:
@@ -253,12 +286,15 @@ def cmd_query(args: argparse.Namespace) -> None:
 
 def cmd_eval(args: argparse.Namespace) -> None:
     qa = load_qa(config.EVAL_DIR / "qa.jsonl")
-    index = _load_index()
-    report = evaluate(index, qa, k=args.k)
+    if getattr(args, "mode", "dense") == "runtime":
+        report = evaluate_runtime(qa, k=args.k)
+    else:
+        index = _load_index()
+        report = evaluate(index, qa, k=args.k)
 
     out = config.DATA_DIR / "eval_report.json"
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"domande: {report['n']} | k: {report['k']}")
+    print(f"modalità: {report.get('mode', 'dense')} | domande: {report['n']} | k: {report['k']}")
     print(f"recall@{report['k']}: {report['recall_at_k']:.3f}")
     print(f"MRR: {report['mrr']:.3f}")
     print(f"fallimenti: {len(report['failures'])} -> {out}")
@@ -321,6 +357,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_eval = sub.add_parser("eval", help="valuta il retrieval su eval/qa.jsonl")
     p_eval.add_argument("-k", "--k", dest="k", type=int, default=5)
+    p_eval.add_argument(
+        "--mode",
+        choices=("dense", "runtime"),
+        default="dense",
+        help="dense (Qdrant diretto) o runtime (services/retrieval.py)",
+    )
     p_eval.set_defaults(func=cmd_eval)
 
     p_report = sub.add_parser("report", help="genera data/report.md")

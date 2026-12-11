@@ -11,8 +11,12 @@ ATTESI = {
 
 def test_registro_completo():
     ids = {f.id for f in farmaci.all()}
-    assert len(ids) == 621
+    assert len(ids) == 610
     assert ATTESI <= ids
+    # I foglietti con mismatch manifest <-> PDF (CLASTEON/DIBASE e EZETIMIBE/Fluconazolo)
+    # devono restare esclusi in quarantena.
+    assert "026372_01" not in ids
+    assert "045314_01" not in ids
 
 
 def test_artefatti_esistenti():

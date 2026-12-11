@@ -25,6 +25,7 @@ from services.retrieval import blocchi_per_farmaco, cerca
 
 MAX_CARATTERI_SCHERMATA = 550
 MAX_FRASI_SCHERMATA = 3
+SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 
 # Parole che indicano davvero il contenuto cercato. Servono sia a scegliere il
 # blocco giusto (i titoli del PDF a volte sono sbagliati o fuori ordine) sia a
@@ -252,7 +253,7 @@ def _candidati(
 
 
 def _prima_frase(testo: str, limite: int = 150) -> str:
-    frase = re.split(r"(?<=[.!?])\s+", testo.strip(), maxsplit=1)[0]
+    frase = SENTENCE_SPLIT_RE.split(testo.strip(), maxsplit=1)[0]
     if len(frase) > limite:
         frase = frase[: limite - 1].rstrip() + "…"
     return frase
@@ -260,7 +261,7 @@ def _prima_frase(testo: str, limite: int = 150) -> str:
 
 def _frase_riepilogo(testo: str, parole_chiave: tuple[str, ...]) -> str:
     """Sceglie la frase più rappresentativa, non solo la prima."""
-    frasi = [frase.strip() for frase in re.split(r"(?<=[.!?])\s+", testo) if frase.strip()]
+    frasi = [frase.strip() for frase in SENTENCE_SPLIT_RE.split(testo) if frase.strip()]
     if not frasi:
         return ""
     if not parole_chiave:
@@ -329,6 +330,7 @@ def _scegli_semantica(
     specifica: dict[str, Any],
     blocchi: list[dict[str, Any]],
     usati: set[str],
+    testi_usati: set[str],
 ) -> dict[str, Any] | None:
     """Sceglie il blocco più pertinente per la domanda della schermata."""
     risultati = list(enumerate(cerca(specifica["query"], farmaco_id, limite=8)))
@@ -347,17 +349,21 @@ def _scegli_semantica(
     proposte = []
     for rank, blocco in candidati:
         proposta = _costruisci_schermata(specifica, blocco)
-        parole = conta_parole_chiave(proposta["testi"][0], specifica["richiede"])
+        testo = proposta["testi"][0]
+        parole = conta_parole_chiave(testo, specifica["richiede"])
+        testo_nuovo = testo not in testi_usati
+        blocco_nuovo = blocco["blocco_id"] not in usati
         proposte.append(
             (
                 parole > 0,
                 _punteggio_blocco(blocco, specifica),
                 parole,
-                _inizio_pulito(proposta["testi"][0]),
+                _inizio_pulito(testo),
                 -rank,
-                blocco["blocco_id"] not in usati,
+                blocco_nuovo,
                 len(blocco["testo"]),
                 proposta,
+                testo_nuovo,
             )
         )
 
@@ -365,40 +371,31 @@ def _scegli_semantica(
     if not valide:
         return None
 
-    # La finestra deve contenere l'informazione attesa; poi contano la
-    # pertinenza strutturale (titolo), la qualità della finestra e la posizione
-    # nel ranking semantico.
-    return max(
-        valide,
-        key=lambda item: (item[1], item[2], item[3], item[4], item[5], item[6]),
-    )[7]
+    # 1. Evitiamo sempre di mostrare due volte lo stesso estratto identico se
+    #    esiste almeno un'alternativa valida.
+    con_testo_nuovo = [p for p in valide if p[8]]
+    pool_testo = con_testo_nuovo or valide
 
+    # 2. Preferiamo un blocco distinto (`blocco_id not in usati`), ammettendo
+    #    il riuso di un blocco accorpato (es. PDF AIFA con più sezioni fuse in
+    #    un unico blocco) solo se estrae un passaggio nettamente più pertinente
+    #    (>= +2 parole richieste oppure titolo strutturale nettamente superiore).
+    non_usate = [p for p in pool_testo if p[5]]
+    chiave = lambda item: (item[1], item[2], item[3], item[4], item[6])  # noqa: E731
+    migliore_globale = max(pool_testo, key=chiave)
+    if not non_usate:
+        return migliore_globale[7]
 
-def _scegli_deterministica(
-    blocchi: list[dict[str, Any]],
-    specifica: dict[str, Any],
-    usati: set[str],
-) -> dict[str, Any] | None:
-    """Fallback sui titoli, se il retrieval non trova il passaggio atteso."""
-    proposte = []
-    for punteggio, blocco in _candidati(blocchi, specifica):
-        proposta = _costruisci_schermata(specifica, blocco)
-        proposte.append(
-            (
-                conta_parole_chiave(proposta["testi"][0], specifica["richiede"]),
-                punteggio,
-                blocco["blocco_id"] not in usati,
-                blocco,
-                proposta,
-            )
+    migliore_nuova = max(non_usate, key=chiave)
+    riuso_molto_migliore = (
+        not migliore_globale[5]
+        and migliore_globale[8]
+        and (
+            migliore_globale[2] > migliore_nuova[2]
+            or migliore_globale[1] >= migliore_nuova[1] + 4
         )
-    valide = [proposta for proposta in proposte if proposta[0] > 0]
-    if not valide:
-        return None
-    return max(
-        valide,
-        key=lambda item: (item[1], item[0], item[2], len(item[3]["testo"])),
-    )[4]
+    )
+    return migliore_globale[7] if riuso_molto_migliore else migliore_nuova[7]
 
 
 def guida(farmaco_id: str) -> dict[str, Any]:
@@ -410,13 +407,13 @@ def guida(farmaco_id: str) -> dict[str, Any]:
 
     schermate: list[dict[str, Any]] = []
     usati: set[str] = set()
+    testi_usati: set[str] = set()
     for specifica in SCHERMATE:
-        scelta = _scegli_semantica(farmaco_id, specifica, blocchi, usati)
-        if scelta is None:
-            scelta = _scegli_deterministica(blocchi, specifica, usati)
+        scelta = _scegli_semantica(farmaco_id, specifica, blocchi, usati, testi_usati)
         if scelta is None:
             continue
         usati.add(scelta["fonti"][0]["blocco_id"])
+        testi_usati.add(scelta["testi"][0])
         schermate.append(scelta)
 
     if not schermate:

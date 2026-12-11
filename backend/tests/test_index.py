@@ -153,3 +153,91 @@ def test_missing_api_key_is_reported(tmp_path, monkeypatch):
 
     with pytest.raises(emb.EmbeddingError, match="OPENROUTER_API_KEY"):
         idx.build_index(chunks, tmp_path / "embeddings", str(tmp_path / "qdrant"))
+
+
+def test_build_index_reembeds_when_chunk_text_changes(tmp_path, monkeypatch):
+    import aifa_rag.index as idx
+
+    chunks = tmp_path / "chunks.jsonl"
+    write_chunks(chunks, [row("a", "1", "testo v1"), row("b", "2", "stabile")])
+
+    calls = []
+
+    def fake_embed(texts, batch_size=32):
+        calls.append(list(texts))
+        return [[1.0, 0.0]] * len(texts)
+
+    monkeypatch.setattr(idx, "embed_texts", fake_embed)
+
+    idx.build_index(chunks, tmp_path / "embeddings", str(tmp_path / "qdrant"))
+    assert len(calls) == 1
+    assert len(calls[0]) == 2
+
+    # Stesso chunk_id "a" ma testo modificato: deve ri-embeddare solo "a".
+    write_chunks(chunks, [row("a", "1", "testo v2 aggiornato"), row("b", "2", "stabile")])
+    idx.build_index(chunks, tmp_path / "embeddings", str(tmp_path / "qdrant"))
+    assert len(calls) == 2
+    assert len(calls[1]) == 1
+    assert "testo v2 aggiornato" in calls[1][0]
+
+
+def test_write_qdrant_remote_uses_versioned_collection_and_alias_swap(tmp_path, monkeypatch):
+    import numpy as np
+
+    import aifa_rag.index as idx
+
+    events = []
+
+    class FakeAlias:
+        def __init__(self, alias_name, collection_name):
+            self.alias_name = alias_name
+            self.collection_name = collection_name
+
+    class FakeClient:
+        def collection_exists(self, name):
+            return False
+
+        def create_collection(self, collection_name, vectors_config):
+            events.append(("create", collection_name))
+
+        def create_payload_index(self, collection_name, field_name, field_schema):
+            events.append(("index", collection_name, field_name))
+
+        def upsert(self, collection_name, points):
+            events.append(("upsert", collection_name, len(points)))
+
+        def count(self, collection_name, exact=True):
+            class _Res:
+                count = 2
+
+            return _Res()
+
+        def get_aliases(self):
+            class _Resp:
+                aliases = [FakeAlias("farmaci_v1", "farmaci_v1__old")]
+
+            return _Resp()
+
+        def update_collection_aliases(self, change_alias_operations):
+            events.append(("swap", len(change_alias_operations)))
+
+        def close(self):
+            events.append(("close",))
+
+    monkeypatch.setattr(idx, "connect", lambda location, api_key="": FakeClient())
+
+    written, physical = idx._write_qdrant(
+        [row("a"), row("b")],
+        np.asarray([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32),
+        "https://qdrant.example.invalid",
+        api_key="secret",
+        collection="farmaci_v1",
+        chunks_digest="abcdef123456",
+    )
+
+    assert written == 2
+    assert physical.startswith("farmaci_v1__")
+    assert physical.endswith("_abcdef12")
+    assert ("create", physical) in events
+    assert ("swap", 2) in events
+    assert ("close",) in events

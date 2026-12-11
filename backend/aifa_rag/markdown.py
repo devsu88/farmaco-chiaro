@@ -15,9 +15,12 @@ from pathlib import Path
 
 LEAFLET_HEADER = re.compile(r"Foglio illustrativo\s*:?\s*informazioni per", re.IGNORECASE)
 TOC_HEADER = re.compile(r"Contenuto di questo foglio\s*:?\s*$", re.IGNORECASE)
-SECTION_LINE = re.compile(r"^\s*([1-6])\s*[.·]\s*(\S.*?)\s*$", re.MULTILINE)
+SECTION_LINE = re.compile(
+    r"^\s*([1-6])(?:\s*[.·)]\s*|\s{2,}(?=[A-ZÀ-Ü]))(\S.*?)\s*$",
+    re.MULTILINE,
+)
 PAGE_MARKER = "\x00"
-WATERMARK = {"aco", "rm", "fa", "ita", "enz", "del", "ag", "lia", "na", "pag"}
+WATERMARK = {"aco", "rm", "fa", "ita", "enz", "ag", "lia", "na", "ia", "pag"}
 FOOTER_PREFIXES = ("Documento reso disponibile da AIFA", "Esula dalla competenza")
 PAGE_NUMBER = re.compile(r"^pag\.?\s*\d+$|^\d{1,3}$", re.IGNORECASE)
 TRAILING_WATERMARK = re.compile(
@@ -104,7 +107,7 @@ class LeafletText:
     @property
     def body(self) -> str:
         return "\n".join(
-            f"{page}\n{PAGE_MARKER}{number}\n"
+            f"{PAGE_MARKER}{number}\n{page}\n"
             for page, number in zip(self.pages, self.page_numbers)
         )
 
@@ -192,9 +195,59 @@ def parse_toc(text: str) -> dict[int, str]:
     return toc
 
 
+def _toc_span(text: str) -> tuple[int, int] | None:
+    """Restituisce l'intervallo di caratteri dell'indice TOC, se presente."""
+    lines = text.splitlines(keepends=True)
+    offsets: list[int] = []
+    pos = 0
+    for line in lines:
+        offsets.append(pos)
+        pos += len(line)
+
+    start_idx = None
+    for idx, line in enumerate(lines):
+        if TOC_HEADER.search(line.strip()):
+            start_idx = idx
+            break
+    if start_idx is None:
+        return None
+
+    seen: set[int] = set()
+    pending = False
+    end_idx = start_idx + 1
+    for idx in range(start_idx + 1, min(len(lines), start_idx + 41)):
+        stripped = lines[idx].strip()
+        if not stripped:
+            continue
+        match = SECTION_LINE.match(stripped)
+        if match:
+            number = int(match.group(1))
+            if number in seen:
+                break
+            seen.add(number)
+            pending = not match.group(2).strip()
+            end_idx = idx + 1
+            continue
+        if pending:
+            pending = False
+            end_idx = idx + 1
+            continue
+        if seen:
+            break
+    if not seen:
+        return None
+    end_offset = offsets[end_idx] if end_idx < len(offsets) else len(text)
+    return offsets[start_idx], end_offset
+
+
 def _section_candidates(text: str) -> list[tuple[int, str, int, int]]:
     """Ritorna (numero, titolo, inizio corpo, fine corpo) per ogni heading."""
-    matches = [(int(m.group(1)), m.group(2).strip(), m.start(), m.end()) for m in SECTION_LINE.finditer(text)]
+    toc_bounds = _toc_span(text)
+    matches = []
+    for m in SECTION_LINE.finditer(text):
+        if toc_bounds and toc_bounds[0] <= m.start() < toc_bounds[1]:
+            continue
+        matches.append((int(m.group(1)), m.group(2).strip(), m.start(), m.end()))
     candidates = []
     for idx, (number, title, _start, end) in enumerate(matches):
         body_end = matches[idx + 1][2] if idx + 1 < len(matches) else len(text)
@@ -283,8 +336,6 @@ def _clean_line(line: str) -> str | None:
         return None
     if text.lower() in WATERMARK:
         return None
-    if len(text) <= 3 and text.isalpha() and text.islower():
-        return None
     if text.startswith(FOOTER_PREFIXES):
         return None
     if PAGE_NUMBER.match(text):
@@ -305,8 +356,13 @@ def _render_table(rows: list[str]) -> list[str]:
     cells = [_split_cells(row) for row in rows]
     widths = {len(row) for row in cells}
     if len(widths) != 1 or len(cells[0]) < 2:
-        block = ["<!-- table: uncertain -->", "```text", *rows, "```"]
-        return block
+        # Tabella irregolare: esporta righe leggibili senza commenti HTML o fence
+        # che finirebbero letteralmente nel testo mostrato ai pazienti.
+        return [
+            " — ".join(row) if len(row) > 1 else row[0]
+            for row in cells
+            if row
+        ]
 
     out = ["| " + " | ".join(cells[0]) + " |"]
     out.append("| " + " | ".join("---" for _ in cells[0]) + " |")
@@ -389,7 +445,12 @@ def render_blocks(text: str) -> list[str]:
 
         if bullet is not None:
             indent = len(line) - len(line.lstrip())
-            if indent >= 2 and not stripped[0].isupper():
+            is_sub_heading = any(
+                pattern.match(stripped)
+                for patterns in SUBSECTION_PATTERNS.values()
+                for _, pattern in patterns
+            )
+            if indent >= 2 and not is_sub_heading:
                 bullet.append(stripped)
                 continue
             flush_bullet()
@@ -428,10 +489,19 @@ def render_markdown(
     source_url: str = "",
     fetched_at: str = "",
 ) -> str:
-    toc = parse_toc(leaflet.body)
-    sections = split_sections(leaflet.body, toc)
+    body_text = leaflet.body
+    toc = parse_toc(body_text)
+    sections = split_sections(body_text, toc)
+    first_page = leaflet.page_numbers[0] if leaflet.page_numbers else 1
 
-    out = [_front_matter(meta, leaflet, source_url, fetched_at), "", f"# {leaflet.titolo}", ""]
+    out = [
+        _front_matter(meta, leaflet, source_url, fetched_at),
+        "",
+        f"# {leaflet.titolo}",
+        "",
+        f"<!-- page: {first_page} -->",
+        "",
+    ]
 
     def push_heading(text: str) -> None:
         if out and out[-1] != "":
@@ -441,8 +511,11 @@ def render_markdown(
 
     for number in range(1, 7):
         title = toc.get(number) or DEFAULT_TITLES[number]
-        push_heading(f"## {number}. {title}")
         body = sections.get(number, "")
+        # Se il marker di pagina finale della sezione precedente è rimasto in
+        # coda (perché la pagina nuova comincia proprio con questa H2), spostalo
+        # subito prima dell'heading di questa sezione.
+        push_heading(f"## {number}. {title}")
         if not body.strip():
             continue
         for subsection in detect_subsections(body, number):

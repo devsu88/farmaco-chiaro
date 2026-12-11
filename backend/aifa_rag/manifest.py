@@ -6,6 +6,8 @@ import csv
 import json
 import math
 import random
+import re
+import unicodedata
 from pathlib import Path
 from typing import Iterable
 
@@ -106,6 +108,127 @@ def write_jsonl(rows: Iterable[dict], path: Path) -> int:
 def read_jsonl(path: Path) -> list[dict]:
     with path.open(encoding="utf-8") as fh:
         return [json.loads(line) for line in fh if line.strip()]
+
+
+_COHERENCE_STOPWORDS = frozenset(
+    {
+        "compresse",
+        "compressa",
+        "capsule",
+        "capsula",
+        "gocce",
+        "soluzione",
+        "polvere",
+        "crema",
+        "sciroppo",
+        "iniettabile",
+        "orale",
+        "rivestite",
+        "film",
+        "rigide",
+        "molli",
+        "effervescenti",
+        "masticabili",
+        "bustine",
+        "fiale",
+        "siringhe",
+        "flaconcini",
+        "granulato",
+        "sospensione",
+        "collirio",
+        "spray",
+        "nasale",
+        "cutanea",
+        "rettale",
+        "vaginale",
+        "cerotti",
+        "supposte",
+        "sodio",
+        "cloridrato",
+        "sodico",
+        "calcio",
+        "potassio",
+        "acido",
+        "sale",
+        "idrato",
+        "accord",
+        "teva",
+        "mylan",
+        "sandoz",
+        "zentiva",
+        "ratiopharm",
+        "eurogenerici",
+        "hexal",
+        "viatris",
+        "krka",
+        "aurobindo",
+        "alter",
+        "pfizer",
+        "fidia",
+        "sanofi",
+        "bayer",
+        "menarini",
+        "chiesi",
+        "recordati",
+        "angelini",
+        "almus",
+        "generici",
+        "pharma",
+        "italia",
+        "farmaceutici",
+        "laboratori",
+    }
+)
+
+
+def _norm_coherence(text: str) -> str:
+    folded = unicodedata.normalize("NFKD", (text or "").lower())
+    folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", " ", folded).strip()
+
+
+def _distinctive_tokens(text: str) -> list[str]:
+    return [
+        tok
+        for tok in _norm_coherence(text).split()
+        if len(tok) >= 4 and not tok.isdigit() and tok not in _COHERENCE_STOPWORDS
+    ]
+
+
+def validate_leaflet_coherence(
+    meta: dict,
+    foglio: str,
+    text: str,
+) -> tuple[bool, str]:
+    """Verifica che il foglio estratto corrisponda ai metadati del manifest.
+
+    Intercetta mismatch AIFA dove un ``drug_id`` restituisce il PDF di un
+    medicinale completamente diverso (es. CLASTEON -> DIBASE, EZETIMIBE ->
+    Fluconazolo). Ritorna ``(True, "")`` se coerente o se i metadati sono
+    minimali; ``(False, motivo)`` se nessun token distintivo di nome né di
+    principio attivo compare nel foglietto.
+    """
+    if not (text or "").strip():
+        return True, ""
+
+    nome = str(meta.get("nome") or "").strip()
+    principi_attivi = list(meta.get("principi_attivi") or [])
+    nome_tokens = _distinctive_tokens(nome)
+    pa_tokens = [tok for pa in principi_attivi for tok in _distinctive_tokens(str(pa))]
+    if not nome_tokens and not pa_tokens:
+        return True, ""
+
+    haystack = _norm_coherence(f"{foglio} {text}")
+    nome_match = any(tok in haystack for tok in nome_tokens) if nome_tokens else False
+    pa_match = any(tok in haystack for tok in pa_tokens) if pa_tokens else False
+    if nome_match or pa_match:
+        return True, ""
+
+    return (
+        False,
+        f"manifest '{nome}' ({', '.join(map(str, principi_attivi))}) "
+        f"non compatibile con foglio '{foglio}'",
+    )
 
 
 def _allocate(total: int, sizes: dict[str, int]) -> dict[str, int]:

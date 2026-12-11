@@ -45,3 +45,35 @@ def test_scheda_segnala_la_regola_della_dose_dimenticata(farmaco_id):
     risultato = scheda(farmaco_id)
     assert risultato["dose_dimenticata_trovata"] is True
     assert "dose doppia" in risultato["dose_dimenticata"].lower()
+
+
+def test_scheda_deduplica_fonti_e_gestisce_testi_vuoti(monkeypatch):
+    fonte_dup = {
+        "blocco_id": "012745_01_3_01",
+        "documento": "Foglio Tachipirina",
+        "sezione": "Posologia",
+        "paragrafo": "Dimenticanza",
+        "testo_evidenziato": "Non prenda una dose doppia.",
+        "verificata": True,
+    }
+    monkeypatch.setattr(
+        "services.scheda.guida",
+        lambda fid: {
+            "schermate": [
+                {"id": "a_cosa_serve", "testi": [], "fonti": [fonte_dup]},
+                {"id": "come_si_prende", "testi": ["1 compressa"], "fonti": [fonte_dup]},
+            ]
+        },
+    )
+    monkeypatch.setattr(
+        "services.scheda.risolvi_scenario",
+        lambda sid, fid: {
+            "risposta": "Non prenda una dose doppia.",
+            "trovato": True,
+            "fonti": [fonte_dup],
+        },
+    )
+    risultato = scheda("012745_01")
+    assert risultato["a_cosa_serve"] == ""
+    assert risultato["come_si_prende"] == "1 compressa"
+    assert len(risultato["fonti"]) == 1

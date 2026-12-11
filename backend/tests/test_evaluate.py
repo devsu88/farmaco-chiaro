@@ -1,4 +1,4 @@
-from aifa_rag.evaluate import evaluate, mrr, recall_at_k
+from aifa_rag.evaluate import evaluate, evaluate_runtime, mrr, recall_at_k
 
 
 def test_recall_and_mrr():
@@ -72,3 +72,22 @@ def test_must_contain_marks_partial_answer_as_failure(monkeypatch):
     report = evaluate(index=None, qa=qa, k=5)
     assert report["recall_at_k"] == 0.0
     assert len(report["failures"]) == 1
+
+
+def test_evaluate_runtime_runs_on_catalog_subset():
+    qa = [
+        {
+            "question": "Qual è la dose raccomandata di Tachipirina per un adulto?",
+            "expected_drug_id": "012745",
+            "expected_sezione_key": "posologia",
+        },
+        {
+            "question": "A cosa serve il Moment?",
+            "expected_drug_id": "025669",
+            "expected_sezione_key": "indicazioni",
+        },
+    ]
+    report = evaluate_runtime(qa, k=5)
+    assert report["mode"] == "runtime"
+    assert report["n"] == 2
+    assert report["recall_at_k"] == 1.0

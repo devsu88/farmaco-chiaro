@@ -1,4 +1,11 @@
-"""Chunking ibrido dei fogli illustrativi: prima la struttura, poi i token."""
+"""Chunking ibrido dei fogli illustrativi: prima la struttura, poi i token.
+
+Garantisce la regola di sicurezza medica SKILL.md #9: le frasi introduttive di
+avvertenza o frequenza (es. "Non prenda X se:", "Effetti comuni:") restano
+accorpate ai relativi elenchi puntati, e gli eventuali chunk di continuazione
+propagano il contesto in ``contesto_prefisso`` mantenendo ``testo`` sottostringa
+esatta del blocco in ``documento.jsonl``.
+"""
 
 from __future__ import annotations
 
@@ -13,11 +20,27 @@ from aifa_rag import config
 from aifa_rag.markdown import SUBSECTION_PATTERNS
 
 PAGE_RE = re.compile(r"^<!--\s*page:\s*(\d+)\s*-->$")
+TABLE_UNCERTAIN_RE = re.compile(r"^<!--\s*table:\s*uncertain\s*-->$", re.IGNORECASE)
+CODE_FENCE_RE = re.compile(r"^```[a-zA-Z0-9_-]*\s*$")
 H1_RE = re.compile(r"^#\s+(.*)$")
 H2_RE = re.compile(r"^##\s+(\d)\.\s*(.*)$")
 H3_RE = re.compile(r"^###\s+(.*)$")
 
+FREQUENCY_HEADING_RE = re.compile(
+    r"^(?:molto\s+comuni|comuni|non\s+comuni|rari|molto\s+rari|"
+    r"frequenza\s+non\s+nota|non\s+nota|effetti\s+indesiderati\s+gravi|"
+    r"altri\s+effetti\s+indesiderati)\b",
+    re.IGNORECASE,
+)
+
+SENTENCE_BOUNDARY_RE = re.compile(r"(?<=[.!?])\s+")
+ABBREV_END_RE = re.compile(
+    r"(?:\b(?:es|pag|max|min|dott|dr|sig|ecc|u|i)|\d)\.$",
+    re.IGNORECASE,
+)
+
 SECTION_KEYS = {
+    0: "preambolo",
     1: "indicazioni",
     2: "avvertenze_e_controindicazioni",
     3: "posologia",
@@ -56,6 +79,7 @@ class Chunk:
     pagina: int
     source_url: str
     n_tokens: int
+    contesto_prefisso: str = ""
 
 
 def estimate_tokens(text: str) -> int:
@@ -101,7 +125,9 @@ def _flush_block(current: tuple[str, list[str], int] | None, units: list[Unit]) 
     if kind == "bullet":
         units.extend(Unit("bullet", line.strip(), page) for line in lines if line.strip())
     elif kind == "table":
-        units.append(Unit("table", "\n".join(line.rstrip() for line in lines), page))
+        cleaned = [line.rstrip() for line in lines if line.strip()]
+        if cleaned:
+            units.append(Unit("table", "\n".join(cleaned), page))
     else:
         text = " ".join(line.strip() for line in lines).strip()
         if text:
@@ -112,11 +138,32 @@ def iter_units(section_text: str, page: int = 1) -> list[Unit]:
     """Converte un blocco Markdown in unità atomiche (paragrafi, bullet, tabelle)."""
     units: list[Unit] = []
     current: tuple[str, list[str], int] | None = None
+    in_fence = False
 
     for line in section_text.splitlines():
-        if not line.strip():
+        stripped = line.strip()
+        if TABLE_UNCERTAIN_RE.match(stripped):
             _flush_block(current, units)
             current = None
+            continue
+        if CODE_FENCE_RE.match(stripped):
+            _flush_block(current, units)
+            current = None
+            in_fence = not in_fence
+            continue
+        if not stripped:
+            _flush_block(current, units)
+            current = None
+            continue
+        if in_fence:
+            row = " — ".join(
+                cell.strip() for cell in re.split(r"\s{2,}", stripped) if cell.strip()
+            )
+            if current is None or current[0] != "table":
+                _flush_block(current, units)
+                current = ("table", [row], page)
+            else:
+                current[1].append(row)
             continue
         if line.startswith("|"):
             kind = "table"
@@ -134,27 +181,135 @@ def iter_units(section_text: str, page: int = 1) -> list[Unit]:
     return units
 
 
-def merge_units(units: list[Unit], max_tokens: int = config.CHUNK_TARGET_TOKENS) -> list[list[Unit]]:
-    """Accorpa unità adiacenti senza mai superare ``max_tokens``."""
-    groups: list[list[Unit]] = []
+def _is_lead_in(unit: Unit) -> bool:
+    """True se l'unità introduce un'avvertenza, elenco (anche annidato) o frequenza."""
+    if unit.kind not in {"paragraph", "bullet"}:
+        return False
+    text = unit.text.strip()
+    if not text:
+        return False
+    if text.endswith(":"):
+        return True
+    return unit.kind == "paragraph" and len(text) <= 120 and bool(
+        FREQUENCY_HEADING_RE.match(text)
+    )
+
+
+def merge_units_with_context(
+    units: list[Unit],
+    max_tokens: int = config.CHUNK_TARGET_TOKENS,
+    default_context: str = "",
+) -> list[tuple[list[Unit], str]]:
+    """Accorpa unità adiacenti preservando il legame avvertenza -> elenco.
+
+    1. Non lascia mai un'unità introduttiva (``:`` o intestazione di frequenza)
+       isolata in coda a un chunk quando è seguita da un bullet o da un
+       paragrafo dipendente.
+    2. Se una lista puntata supera ``max_tokens`` e continua nel chunk
+       successivo, propaga il lead-in attivo come ``contesto_prefisso``.
+    """
+    groups: list[tuple[list[Unit], str]] = []
     current: list[Unit] = []
     current_tokens = 0
+    current_context = ""
+    active_lead_in = ""
 
-    for unit in units:
+    for idx, unit in enumerate(units):
         tokens = estimate_tokens(unit.text)
+        next_unit = units[idx + 1] if idx + 1 < len(units) else None
+
+        # Un lead-in seguito da un bullet o da un paragrafo esplicativo deve
+        # stare nello stesso chunk dell'elemento che introduce.
+        if _is_lead_in(unit) and next_unit is not None:
+            pair_tokens = tokens + estimate_tokens(next_unit.text)
+            if current and current_tokens + pair_tokens > max_tokens:
+                groups.append((current, current_context))
+                current, current_tokens, current_context = [], 0, ""
+
         if current and current_tokens + tokens > max_tokens:
-            groups.append(current)
+            groups.append((current, current_context))
             current, current_tokens = [], 0
+            if unit.kind == "bullet":
+                current_context = active_lead_in or default_context
+            else:
+                current_context = ""
+
+        if not current and groups and unit.kind == "bullet" and not current_context:
+            current_context = active_lead_in or default_context
+
         current.append(unit)
         current_tokens += tokens
 
+        if _is_lead_in(unit):
+            active_lead_in = unit.text.strip()
+        elif unit.kind == "paragraph":
+            active_lead_in = ""
+
     if current:
-        groups.append(current)
+        groups.append((current, current_context))
     return groups
 
 
-def _hard_split(text: str, max_chars: int) -> list[str]:
-    return [text[i : i + max_chars] for i in range(0, len(text), max_chars)]
+def merge_units(
+    units: list[Unit],
+    max_tokens: int = config.CHUNK_TARGET_TOKENS,
+) -> list[list[Unit]]:
+    """Accorpa unità adiacenti senza spezzare lead-in dai relativi bullet."""
+    return [group for group, _ in merge_units_with_context(units, max_tokens=max_tokens)]
+
+
+def _word_split(text: str, max_chars: int) -> list[str]:
+    """Spezza un testo lungo sui confini di parola (hard slice solo se parola > max_chars)."""
+    words = text.strip().split()
+    if not words:
+        return []
+    pieces: list[str] = []
+    current = ""
+    for word in words:
+        if len(word) > max_chars:
+            if current:
+                pieces.append(current)
+                current = ""
+            for i in range(0, len(word), max_chars):
+                pieces.append(word[i : i + max_chars])
+            continue
+        candidate = f"{current} {word}" if current else word
+        if len(candidate) > max_chars and current:
+            pieces.append(current)
+            current = word
+        else:
+            current = candidate
+    if current:
+        pieces.append(current)
+    return pieces
+
+
+def _word_boundary_tail(text: str, overlap_chars: int) -> str:
+    """Estrae una coda di overlap iniziando sempre su confine di parola."""
+    if overlap_chars <= 0 or not text:
+        return ""
+    if len(text) <= overlap_chars:
+        return text.strip()
+    cut = len(text) - overlap_chars
+    # Se siamo a metà parola o numero (es. "1000 mg"), avanza fino allo spazio successivo.
+    if cut > 0 and not text[cut - 1].isspace():
+        space = text.find(" ", cut)
+        if space == -1:
+            return ""
+        cut = space + 1
+    return text[cut:].strip()
+
+
+def _split_sentences(text: str) -> list[str]:
+    """Divide in frasi preservando decimali (0.5 mg) e abbreviazioni (es., pag.)."""
+    raw = [part.strip() for part in SENTENCE_BOUNDARY_RE.split(text.strip()) if part.strip()]
+    merged: list[str] = []
+    for part in raw:
+        if merged and ABBREV_END_RE.search(merged[-1]):
+            merged[-1] = f"{merged[-1]} {part}"
+        else:
+            merged.append(part)
+    return merged
 
 
 def recursive_split(
@@ -162,31 +317,33 @@ def recursive_split(
     max_tokens: int = config.CHUNK_TARGET_TOKENS,
     overlap: int = config.CHUNK_OVERLAP_TOKENS,
 ) -> list[str]:
-    """Ultima risorsa: spezza un paragrafo troppo lungo, con overlap."""
+    """Ultima risorsa: spezza un paragrafo troppo lungo su confini di frase/parola."""
     max_chars = max_tokens * 4
     overlap_chars = overlap * 4
-    sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+    sentences = _split_sentences(text)
 
     parts: list[str] = []
     current = ""
     for sentence in sentences:
+        if not sentence:
+            continue
         if len(sentence) > max_chars:
             if current:
                 parts.append(current.strip())
                 current = ""
-            pieces = _hard_split(sentence, max_chars)
+            pieces = _word_split(sentence, max_chars)
             parts.extend(pieces[:-1])
-            current = pieces[-1]
+            current = pieces[-1] if pieces else ""
             continue
         candidate = f"{current} {sentence}".strip() if current else sentence
         if len(candidate) > max_chars:
             parts.append(current.strip())
-            tail = current[-overlap_chars:] if overlap_chars else ""
+            tail = _word_boundary_tail(current, overlap_chars)
             current = f"{tail} {sentence}".strip() if tail else sentence
             if len(current) > max_chars:
-                pieces = _hard_split(current, max_chars)
+                pieces = _word_split(current, max_chars)
                 parts.extend(pieces[:-1])
-                current = pieces[-1]
+                current = pieces[-1] if pieces else ""
         else:
             current = candidate
 
@@ -195,34 +352,50 @@ def recursive_split(
     return parts
 
 
-def contextualize(nome: str, foglio: str, sezione: str, sottosezione: str, text: str) -> str:
+def contextualize(
+    nome: str,
+    foglio: str,
+    sezione: str,
+    sottosezione: str,
+    text: str,
+    contesto_prefisso: str = "",
+) -> str:
     """Header contestuale anteposto al testo per l'embedding (non per la citazione)."""
     header = " — ".join(part for part in (nome, foglio, sezione, sottosezione) if part)
+    if contesto_prefisso:
+        return f"{header}\n{contesto_prefisso}\n{text}"
     return f"{header}\n{text}"
 
 
 def parse_markdown(md_text: str) -> dict:
-    """Costruisce l'albero H1 → H2 → H3 con le unità di testo."""
+    """Costruisce l'albero H1 → H2 → H3 con le unità di testo.
+
+    Rimuove eventuali commenti/fence legacy ``<!-- table: uncertain -->`` e
+    preserva eventuale testo di preambolo presente tra H1 e la prima H2.
+    """
     lines = md_text.splitlines()
     meta, start = _front_matter(lines)
 
     foglio = ""
     sections: list[dict] = []
+    preamble_units: list[Unit] = []
     section: dict | None = None
     subsection: dict | None = None
     page = 1
     current: tuple[str, list[str], int] | None = None
+    in_fence = False
 
     def units_for() -> list[Unit]:
         nonlocal subsection
+        if section is None:
+            return preamble_units
         if subsection is None:
             subsection = {
                 "key": "body",
-                "titolo": section["titolo"] if section else "",
+                "titolo": section["titolo"],
                 "units": [],
             }
-            if section is not None:
-                section["subs"].append(subsection)
+            section["subs"].append(subsection)
         return subsection["units"]
 
     def flush() -> None:
@@ -237,12 +410,31 @@ def parse_markdown(md_text: str) -> dict:
             flush()
             page = int(marker.group(1))
             continue
+        if TABLE_UNCERTAIN_RE.match(stripped):
+            flush()
+            continue
+        if CODE_FENCE_RE.match(stripped):
+            flush()
+            in_fence = not in_fence
+            continue
         if not stripped:
             flush()
             continue
+        if in_fence:
+            row = " — ".join(
+                cell.strip() for cell in re.split(r"\s{2,}", stripped) if cell.strip()
+            )
+            if current is None or current[0] != "table":
+                flush()
+                current = ("table", [row], page)
+            else:
+                current[1].append(row)
+            continue
         if line.startswith("# "):
             flush()
-            foglio = H1_RE.match(line).group(1).strip()
+            match_h1 = H1_RE.match(line)
+            if match_h1:
+                foglio = match_h1.group(1).strip()
             continue
         heading2 = H2_RE.match(line)
         if heading2:
@@ -281,6 +473,23 @@ def parse_markdown(md_text: str) -> dict:
             current[1].append(line)
 
     flush()
+
+    if preamble_units:
+        sections.insert(
+            0,
+            {
+                "num": 0,
+                "titolo": "Informazioni preliminari",
+                "subs": [
+                    {
+                        "key": "preambolo",
+                        "titolo": "Informazioni preliminari",
+                        "units": preamble_units,
+                    }
+                ],
+            },
+        )
+
     return {"meta": meta, "foglio": foglio, "sections": sections}
 
 
@@ -299,8 +508,12 @@ def build_chunks(md_path: Path) -> list[Chunk]:
         parent_id = f"{farmaco_id}_{number}"
         for sub_index, subsection in enumerate(section["subs"]):
             blocco_id = f"{farmaco_id}_{number}_{sub_index:02d}"
-            groups = merge_units(subsection["units"], config.CHUNK_TARGET_TOKENS)
-            for group_index, group in enumerate(groups):
+            groups = merge_units_with_context(
+                subsection["units"],
+                max_tokens=config.CHUNK_TARGET_TOKENS,
+                default_context=subsection["titolo"],
+            )
+            for group_index, (group, contesto_prefisso) in enumerate(groups):
                 text = "\n\n".join(unit.text for unit in group).strip()
                 if len(text) < config.CHUNK_MIN_CHARS:
                     continue
@@ -340,6 +553,7 @@ def build_chunks(md_path: Path) -> list[Chunk]:
                             pagina=group[0].page,
                             source_url=str(meta.get("source_url", "")),
                             n_tokens=estimate_tokens(part),
+                            contesto_prefisso=contesto_prefisso,
                         )
                     )
     return chunks

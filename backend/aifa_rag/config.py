@@ -23,6 +23,7 @@ SECTIONS_FILE = RAG_DIR / "sections.jsonl"
 DOCUMENTO_FILE = RAG_DIR / "documento.jsonl"
 FARMACI_FILE = RAG_DIR / "farmaci.json"
 INDEX_META_FILE = RAG_DIR / "index_meta.json"
+QUARANTINE_FILE = DATA_DIR / "rag_quarantine.jsonl"
 MARKDOWN_DIR = RAG_DIR / "markdown"
 EMBEDDING_DIR = RAG_DIR / "embeddings"
 
@@ -49,7 +50,7 @@ EXCLUDED_PROCEDURE = frozenset({"Omeopatico", "Importazione Parallela"})
 CHUNK_TARGET_TOKENS = 600
 CHUNK_MAX_TOKENS = 800
 CHUNK_OVERLAP_TOKENS = 80
-CHUNK_MIN_CHARS = 40
+CHUNK_MIN_CHARS = 20
 
 EMBEDDING_MODEL = "nvidia/nemotron-3-embed-1b:free"
 EMBED_BATCH_SIZE = 32

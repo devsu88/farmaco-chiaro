@@ -141,3 +141,44 @@ def test_arricchisci_fonti_aggiunge_la_regola_di_condivisione():
         "augmentin_sec2",
         "augmentin_sec0",
     ]
+
+
+def test_finestra_dose_accetta_posologia_con_limite_nella_stessa_frase():
+    testo = (
+        "Prenda 1 compressa da 500 mg ogni 6 ore, senza superare 3 compresse al giorno; "
+        "non superare la dose massima."
+    )
+    estratto = finestra_dose(testo)
+    assert "1 compressa da 500 mg" in estratto
+
+
+def test_frasi_brevi_di_dosaggio_non_vengono_scartate():
+    testo = "Posologia:\n- 500 mg ogni 6 ore.\n- Massimo 3 g al giorno."
+    estratto = finestra_frasi(testo, ["500", "ore"])
+    assert "500 mg ogni 6 ore" in estratto
+
+
+def test_estrai_estratto_espande_in_modo_bilanciato_avanti_e_indietro():
+    frasi = [f"Premessa clinica numero {i} con testo aggiuntivo molto esteso." for i in range(15)]
+    frasi.append("Avvertenza sul diabete mellito in pazienti anziani.")
+    frasi.append("Controllare la glicemia regolarmente durante la terapia.")
+    testo = " ".join(frasi)
+    estratto = estrai_estratto(testo, "diabete mellito", max_caratteri=260)
+    assert "diabete mellito" in estratto
+    assert "Controllare la glicemia" in estratto
+
+
+def test_valida_fonte_preserva_casing_originale():
+    blocco = {
+        "blocco_id": "b1",
+        "documento": "Foglio Test",
+        "sezione": "Posologia",
+        "paragrafo": "1",
+        "testo": "La dose per TACHIPIRINA è 1000 mg al bisogno.",
+    }
+    fonte = valida_fonte(
+        {"blocco_id": "b1", "testo_evidenziato": "tachipirina è 1000 mg"},
+        [blocco],
+    )
+    assert fonte is not None
+    assert fonte["testo_evidenziato"] == "TACHIPIRINA è 1000 mg"
