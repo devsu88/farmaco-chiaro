@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterator
 from typing import Any, TypedDict
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -247,24 +248,100 @@ def get_llm():
     return build_llm(model=CHAT_MODEL, temperature=0.2, max_tokens=1200)
 
 
-def _estrai_testo_risposta(risposta: Any) -> str:
-    """Estrae testo pulito dal messaggio LLM gestendo content=None o liste."""
+def _estrai_testo_chunk(risposta: Any) -> str:
+    """Estrae testo da un chunk streaming preservando gli spazi interni."""
     contenuto = getattr(risposta, "content", None)
     if contenuto is None:
         return ""
     if isinstance(contenuto, str):
-        return contenuto.strip()
+        return contenuto
     if isinstance(contenuto, list):
         parti: list[str] = []
         for item in contenuto:
-            if isinstance(item, str) and item.strip():
-                parti.append(item.strip())
+            if isinstance(item, str):
+                parti.append(item)
             elif isinstance(item, dict):
                 testo = item.get("text")
-                if isinstance(testo, str) and testo.strip():
-                    parti.append(testo.strip())
-        return "\n".join(parti).strip()
+                if isinstance(testo, str):
+                    parti.append(testo)
+        return "".join(parti)
     return ""
+
+
+def _estrai_testo_risposta(risposta: Any) -> str:
+    """Estrae testo pulito dal messaggio LLM gestendo content=None o liste."""
+    return _estrai_testo_chunk(risposta).strip()
+
+
+_RE_RISPOSTA_START = re.compile(r'"risposta"\s*:\s*"')
+_JSON_ESCAPES = {
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    '"': '"',
+    "\\": "\\",
+    "/": "/",
+    "b": "\b",
+    "f": "\f",
+}
+
+
+class _JsonRispostaStreamExtractor:
+    """Estrae in streaming solo il valore stringa di ``"risposta"`` da un JSON.
+
+    Evita che parentesi graffe, nomi di chiave o il blocco ``"fonti"`` trapelino
+    all'utente mentre il modello genera il JSON strutturato.
+    """
+
+    def __init__(self) -> None:
+        self._state: str = "seeking"
+        self._buf: str = ""
+        self._escaped: bool = False
+        self._unicode_buf: str | None = None
+
+    def feed(self, chunk: str) -> str:
+        if not chunk or self._state == "done":
+            return ""
+        if self._state == "seeking":
+            self._buf += chunk
+            match = _RE_RISPOSTA_START.search(self._buf)
+            if not match:
+                return ""
+            self._state = "in_string"
+            resto = self._buf[match.end() :]
+            self._buf = ""
+            return self._consume_string(resto)
+        return self._consume_string(chunk)
+
+    def _consume_string(self, text: str) -> str:
+        out: list[str] = []
+        for ch in text:
+            if self._unicode_buf is not None:
+                self._unicode_buf += ch
+                if len(self._unicode_buf) == 4:
+                    try:
+                        out.append(chr(int(self._unicode_buf, 16)))
+                    except ValueError:
+                        out.append(f"\\u{self._unicode_buf}")
+                    self._unicode_buf = None
+                continue
+
+            if self._escaped:
+                self._escaped = False
+                if ch == "u":
+                    self._unicode_buf = ""
+                else:
+                    out.append(_JSON_ESCAPES.get(ch, ch))
+                continue
+
+            if ch == "\\":
+                self._escaped = True
+            elif ch == '"':
+                self._state = "done"
+                break
+            else:
+                out.append(ch)
+        return "".join(out)
 
 
 def _is_meta_domanda(query: str) -> bool:
@@ -327,33 +404,13 @@ def _seleziona_blocchi_fallback(farmaco_id: str, query: str, limite: int = 6) ->
     return [blocco for _, _, blocco in punteggiati[:limite]]
 
 
-def _genera(
-    state: ChatState,
-    contesto: str,
+def _finalizza_risposta_generata(
+    contenuto: str,
     blocchi_fonte: list[dict],
+    query_effettiva: str,
     fallback_usato: bool,
+    usage: dict[str, int],
 ) -> dict:
-    query_effettiva = state.get("query_riscritta") or state["messaggi"][-1]["testo"]
-    history = _format_history(state["messaggi"])
-
-    prompt = GENERATION_PROMPT.format(
-        user_query=query_effettiva,
-        history=history,
-        context=contesto or "Nessun estratto pertinente trovato nel foglio illustrativo.",
-    )
-
-    try:
-        risposta = get_llm().invoke(
-            [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)]
-        )
-    except Exception as exc:
-        logger.exception("Errore nella generazione della risposta")
-        raise ChatProviderError("Errore nella generazione della risposta") from exc
-
-    usage = merge_usage(
-        state.get("usage", empty_usage()), usage_from_message(risposta)
-    )
-    contenuto = _estrai_testo_risposta(risposta)
     if not contenuto:
         raise ChatProviderError("Il modello ha restituito una risposta vuota")
 
@@ -405,6 +462,92 @@ def _genera(
         "fallback_usato": fallback_usato,
         "usage": usage,
     }
+
+
+def _genera(
+    state: ChatState,
+    contesto: str,
+    blocchi_fonte: list[dict],
+    fallback_usato: bool,
+) -> dict:
+    query_effettiva = state.get("query_riscritta") or state["messaggi"][-1]["testo"]
+    history = _format_history(state["messaggi"])
+
+    prompt = GENERATION_PROMPT.format(
+        user_query=query_effettiva,
+        history=history,
+        context=contesto or "Nessun estratto pertinente trovato nel foglio illustrativo.",
+    )
+
+    try:
+        risposta = get_llm().invoke(
+            [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)]
+        )
+    except Exception as exc:
+        logger.exception("Errore nella generazione della risposta")
+        raise ChatProviderError("Errore nella generazione della risposta") from exc
+
+    usage = merge_usage(
+        state.get("usage", empty_usage()), usage_from_message(risposta)
+    )
+    contenuto = _estrai_testo_risposta(risposta)
+    return _finalizza_risposta_generata(
+        contenuto, blocchi_fonte, query_effettiva, fallback_usato, usage
+    )
+
+
+def _genera_stream(
+    state: ChatState,
+    contesto: str,
+    blocchi_fonte: list[dict],
+    fallback_usato: bool,
+) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Emette eventi ``delta`` durante la generazione e infine ``_result``."""
+    query_effettiva = state.get("query_riscritta") or state["messaggi"][-1]["testo"]
+    history = _format_history(state["messaggi"])
+    prompt = GENERATION_PROMPT.format(
+        user_query=query_effettiva,
+        history=history,
+        context=contesto or "Nessun estratto pertinente trovato nel foglio illustrativo.",
+    )
+    messages = [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)]
+
+    llm = get_llm()
+    usage = state.get("usage", empty_usage())
+    extractor = _JsonRispostaStreamExtractor()
+
+    if hasattr(llm, "stream"):
+        raw_parts: list[str] = []
+        try:
+            for chunk in llm.stream(messages):
+                usage = merge_usage(usage, usage_from_message(chunk))
+                frag = _estrai_testo_chunk(chunk)
+                if not frag:
+                    continue
+                raw_parts.append(frag)
+                delta = extractor.feed(frag)
+                if delta:
+                    yield ("delta", {"testo": delta})
+        except Exception as exc:
+            logger.exception("Errore nello streaming della risposta")
+            raise ChatProviderError("Errore nella generazione della risposta") from exc
+        contenuto = "".join(raw_parts).strip()
+    else:
+        try:
+            risposta = llm.invoke(messages)
+        except Exception as exc:
+            logger.exception("Errore nella generazione della risposta")
+            raise ChatProviderError("Errore nella generazione della risposta") from exc
+        usage = merge_usage(usage, usage_from_message(risposta))
+        contenuto = _estrai_testo_risposta(risposta)
+        delta = extractor.feed(contenuto)
+        if delta:
+            yield ("delta", {"testo": delta})
+
+    risultato = _finalizza_risposta_generata(
+        contenuto, blocchi_fonte, query_effettiva, fallback_usato, usage
+    )
+    yield ("_result", risultato)
 
 
 def nodo_controlla_emergenza(state: ChatState) -> dict:
@@ -641,9 +784,8 @@ def build_graph():
 chat_graph = build_graph()
 
 
-def run_chat(messaggi: list[dict], farmaco_id: str, sessione_id: str) -> dict:
-    """Esegue il grafo e restituisce la risposta con le fonti."""
-    initial_state: ChatState = {
+def _initial_state(messaggi: list[dict], farmaco_id: str) -> ChatState:
+    return {
         "messaggi": messaggi,
         "farmaco_id": farmaco_id,
         "red_flag": False,
@@ -659,7 +801,10 @@ def run_chat(messaggi: list[dict], farmaco_id: str, sessione_id: str) -> dict:
         "usage": empty_usage(),
     }
 
-    result = chat_graph.invoke(initial_state)
+
+def run_chat(messaggi: list[dict], farmaco_id: str, sessione_id: str) -> dict:
+    """Esegue il grafo e restituisce la risposta con le fonti."""
+    result = chat_graph.invoke(_initial_state(messaggi, farmaco_id))
     return {
         "risposta": result.get("risposta_finale", "Errore nella generazione della risposta."),
         "fonti": result.get("fonti_citate", []),
@@ -669,3 +814,152 @@ def run_chat(messaggi: list[dict], farmaco_id: str, sessione_id: str) -> dict:
         "urgenza": result.get("urgenza"),
         "usage": result.get("usage", empty_usage()),
     }
+
+
+def stream_chat(
+    messaggi: list[dict],
+    farmaco_id: str,
+    sessione_id: str,
+) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Versione streaming del grafo chat: emette eventi (status, delta, done)."""
+    state = _initial_state(messaggi, farmaco_id)
+
+    # 1. Controllo red-flag deterministico (zero LLM, latenza immediata).
+    state.update(nodo_controlla_emergenza(state))
+    if state.get("red_flag"):
+        yield (
+            "done",
+            {
+                "risposta": state["risposta_finale"],
+                "fonti": [],
+                "sessione_id": sessione_id,
+                "fallback_usato": False,
+                "red_flag": True,
+                "urgenza": state.get("urgenza") or "emergenza",
+                "usage": empty_usage(),
+            },
+        )
+        return
+
+    # 2. Riscrittura follow-up / domanda meta.
+    ultimo = messaggi[-1]["testo"] if messaggi else ""
+    if len(messaggi) > 1 and not _is_meta_domanda(ultimo):
+        yield (
+            "status",
+            {
+                "fase": "riscrittura",
+                "messaggio": "Analizzo il contesto della conversazione...",
+            },
+        )
+    state.update(nodo_riscrivi_query(state))
+
+    if state.get("domanda_meta"):
+        yield (
+            "status",
+            {"fase": "generazione", "messaggio": "Preparo la risposta..."},
+        )
+        meta = nodo_genera_meta(state)
+        state.update(meta)
+        if state.get("risposta_finale"):
+            yield ("delta", {"testo": state["risposta_finale"]})
+        yield (
+            "done",
+            {
+                "risposta": state["risposta_finale"],
+                "fonti": [],
+                "sessione_id": sessione_id,
+                "fallback_usato": False,
+                "red_flag": False,
+                "urgenza": None,
+                "usage": state.get("usage", empty_usage()),
+            },
+        )
+        return
+
+    # 3. Retrieval sul foglio illustrativo (ed eventuale espansione).
+    yield (
+        "status",
+        {"fase": "ricerca", "messaggio": "Cerco nel foglio illustrativo..."},
+    )
+    state.update(nodo_retrieval(state))
+
+    if not state.get("candidati_retrieval"):
+        yield (
+            "status",
+            {
+                "fase": "espansione",
+                "messaggio": "Amplio la ricerca nel foglio illustrativo...",
+            },
+        )
+        state.update(nodo_espandi_query(state))
+        state.update(nodo_retrieval_espanso(state))
+
+    query_effettiva = state.get("query_riscritta") or ultimo
+
+    # 4. Generazione con streaming progressivo sul campo "risposta".
+    candidati = state.get("candidati_retrieval") or []
+    if candidati:
+        yield (
+            "status",
+            {
+                "fase": "generazione",
+                "messaggio": "Preparo la risposta con le fonti...",
+            },
+        )
+        blocchi_contesto = candidati[:5]
+        contesto = _contesto(blocchi_contesto, query=query_effettiva)
+        for ev_tipo, ev_data in _genera_stream(state, contesto, blocchi_contesto, False):
+            if ev_tipo == "_result":
+                state.update(ev_data)
+            else:
+                yield (ev_tipo, ev_data)
+
+    # 5. Fallback ancorato ai blocchi strutturati se l'info non era nei top-5.
+    if not state.get("informazione_trovata"):
+        yield (
+            "status",
+            {
+                "fase": "fallback",
+                "messaggio": "Controllo altri passaggi del foglio illustrativo...",
+                "reset": True,
+            },
+        )
+        blocchi_fallback = _seleziona_blocchi_fallback(
+            farmaco_id, query_effettiva, limite=6
+        )
+        if not blocchi_fallback:
+            state.update(
+                {
+                    "risposta_finale": (
+                        "Non ho trovato questa informazione nel foglio illustrativo. "
+                        "Per qualsiasi dubbio chiedi al medico o al farmacista."
+                    ),
+                    "fonti_citate": [],
+                    "informazione_trovata": False,
+                    "fallback_usato": True,
+                }
+            )
+        else:
+            contesto_fb = _contesto(blocchi_fallback, query=query_effettiva)
+            for ev_tipo, ev_data in _genera_stream(
+                state, contesto_fb, blocchi_fallback, True
+            ):
+                if ev_tipo == "_result":
+                    state.update(ev_data)
+                else:
+                    yield (ev_tipo, ev_data)
+
+    yield (
+        "done",
+        {
+            "risposta": state.get(
+                "risposta_finale", "Errore nella generazione della risposta."
+            ),
+            "fonti": state.get("fonti_citate", []),
+            "sessione_id": sessione_id,
+            "fallback_usato": state.get("fallback_usato", False),
+            "red_flag": False,
+            "urgenza": None,
+            "usage": state.get("usage", empty_usage()),
+        },
+    )

@@ -7,6 +7,14 @@ import { scrollBehaviorPreferito } from "@/lib/motion"
 const MAX_STORICO = 10
 const MAX_STORICO_TESTO = 2000
 const MAX_MESSAGGIO = 1000
+const STATO_INIZIALE = "Cerco nel foglio illustrativo..."
+
+const DOMANDE_RAPIDE = [
+  "A cosa serve questo farmaco?",
+  "Come e quanto devo prenderlo?",
+  "Quali sono gli effetti indesiderati più comuni?",
+  "Posso prenderlo in gravidanza o con altri farmaci?",
+]
 
 interface MessaggioChat {
   ruolo: "utente" | "assistente"
@@ -32,6 +40,8 @@ export function ChatPanel({
   const [input, setInput] = useState("")
   const [messaggi, setMessaggi] = useState<MessaggioChat[]>([])
   const [loading, setLoading] = useState(false)
+  const [statoCaricamento, setStatoCaricamento] = useState(STATO_INIZIALE)
+  const [testoStreaming, setTestoStreaming] = useState("")
   const [sessioneId, setSessioneId] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -46,6 +56,8 @@ export function ChatPanel({
     setSessioneId(null)
     setInput("")
     setLoading(false)
+    setStatoCaricamento(STATO_INIZIALE)
+    setTestoStreaming("")
   }
 
   useEffect(() => {
@@ -65,7 +77,7 @@ export function ChatPanel({
   }, [])
 
   useEffect(() => {
-    if (!isOpen || (messaggi.length === 0 && !loading)) return
+    if (!isOpen || (messaggi.length === 0 && !loading && !testoStreaming)) return
     const container = listRef.current
     if (!container) return
     if (typeof container.scrollTo === "function") {
@@ -76,15 +88,23 @@ export function ChatPanel({
     } else {
       container.scrollTop = container.scrollHeight
     }
-  }, [messaggi, loading, isOpen])
+  }, [messaggi, loading, testoStreaming, statoCaricamento, isOpen])
 
   useEffect(() => {
     if (!isOpen) return
     inputRef.current?.focus()
   }, [isOpen])
 
-  const invia = async () => {
-    const testo = input.trim()
+  const interrompi = () => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setLoading(false)
+    setTestoStreaming("")
+    setStatoCaricamento(STATO_INIZIALE)
+  }
+
+  const invia = async (testoEsplicito?: string) => {
+    const testo = (testoEsplicito ?? input).trim()
     if (!testo || loading) return
 
     const storico = messaggi.slice(-MAX_STORICO).map((m) => ({
@@ -94,24 +114,38 @@ export function ChatPanel({
     setMessaggi((prev) => [...prev, { ruolo: "utente", testo }])
     setInput("")
     setLoading(true)
+    setStatoCaricamento(STATO_INIZIALE)
+    setTestoStreaming("")
 
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
 
     try {
-      const res = await api.chat(
+      const res = await api.chatStream(
         {
           farmaco_id: farmacoId,
           messaggio: testo,
           storico,
           sessione_id: sessioneId ?? undefined,
         },
+        {
+          onStatus: (messaggio, _fase, reset) => {
+            if (controller.signal.aborted) return
+            if (messaggio) setStatoCaricamento(messaggio)
+            if (reset) setTestoStreaming("")
+          },
+          onDelta: (chunk) => {
+            if (controller.signal.aborted) return
+            setTestoStreaming((prev) => prev + chunk)
+          },
+        },
         controller.signal
       )
       if (controller.signal.aborted) return
 
       if (res.sessione_id) setSessioneId(res.sessione_id)
+      setTestoStreaming("")
       setMessaggi((prev) => [
         ...prev,
         {
@@ -137,6 +171,7 @@ export function ChatPanel({
         error instanceof Error && error.message
           ? error.message
           : "Scusa, c'è stato un errore. Riprova tra poco."
+      setTestoStreaming("")
       setMessaggi((prev) => [
         ...prev,
         {
@@ -148,6 +183,8 @@ export function ChatPanel({
       if (abortRef.current === controller) {
         abortRef.current = null
         setLoading(false)
+        setTestoStreaming("")
+        setStatoCaricamento(STATO_INIZIALE)
       }
     }
   }
@@ -204,11 +241,30 @@ export function ChatPanel({
         aria-live="polite"
         aria-relevant="additions"
       >
-        {messaggi.length === 0 && (
-          <p className="text-sm text-gray-600 leading-relaxed">
-            Fai una domanda sul farmaco. La risposta citerà il punto esatto del
-            foglio illustrativo, evidenziato qui a fianco.
-          </p>
+        {messaggi.length === 0 && !loading && (
+          <div className="space-y-3">
+            <p className="text-sm text-gray-600 leading-relaxed">
+              Fai una domanda sul farmaco o scegli una domanda rapida qui sotto.
+              La risposta citerà il punto esatto del foglio illustrativo.
+            </p>
+            <div aria-label="Domande rapide suggerite" className="space-y-2">
+              <p className="text-sm font-semibold text-slate-800">
+                Domande rapide:
+              </p>
+              <div className="grid grid-cols-1 gap-2">
+                {DOMANDE_RAPIDE.map((domanda) => (
+                  <button
+                    key={domanda}
+                    type="button"
+                    onClick={() => void invia(domanda)}
+                    className="w-full min-h-[44px] rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-left text-sm font-medium text-blue-950 transition-colors hover:border-blue-600 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  >
+                    {domanda}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
         )}
 
         {messaggi.map((m, i) => (
@@ -265,9 +321,23 @@ export function ChatPanel({
         ))}
 
         {loading && (
-          <div className="mr-auto">
-            <div className="bg-gray-100 text-gray-800 px-3.5 py-2.5 rounded-lg text-sm animate-pulse">
-              Sto cercando nel foglio illustrativo...
+          <div className="mr-auto max-w-[92%] space-y-2">
+            {testoStreaming && (
+              <div className="bg-gray-100 text-gray-900 px-3.5 py-2.5 rounded-lg text-sm leading-relaxed whitespace-pre-line">
+                {testoStreaming}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="bg-gray-100 text-gray-800 px-3.5 py-2.5 rounded-lg text-sm animate-pulse">
+                {statoCaricamento}
+              </div>
+              <button
+                type="button"
+                onClick={interrompi}
+                className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                Interrompi
+              </button>
             </div>
           </div>
         )}

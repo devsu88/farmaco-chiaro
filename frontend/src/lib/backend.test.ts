@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   proxyAudio,
+  proxyStream,
   proxyToBackend,
   readBoundedJsonBody,
   validateRouteId,
@@ -147,6 +148,43 @@ describe("backend proxy helpers", () => {
       const errRes = await proxyAudio("/api/tts", { method: "POST" })
       expect(errRes.status).toBe(502)
       expect(errRes.headers.get("content-type")).toContain("application/json")
+    })
+
+    it("proxyStream inoltra SSE senza buffering e gestisce 429/502/504", async () => {
+      const ssePayload = 'event: status\ndata: {"fase":"ricerca"}\n\n'
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(ssePayload))
+          controller.close()
+        },
+      })
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream; charset=utf-8" },
+        })
+      )
+      const okRes = await proxyStream("/api/chat/stream", { method: "POST" })
+      expect(okRes.status).toBe(200)
+      expect(okRes.headers.get("content-type")).toContain("text/event-stream")
+      expect(okRes.headers.get("cache-control")).toBe("no-store, no-transform")
+      expect(okRes.headers.get("x-accel-buffering")).toBe("no")
+      expect(await okRes.text()).toBe(ssePayload)
+
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Troppi tentativi" }), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "30" },
+        })
+      )
+      const err429 = await proxyStream("/api/chat/stream", { method: "POST" })
+      expect(err429.status).toBe(429)
+      expect(err429.headers.get("retry-after")).toBe("30")
+
+      const timeoutErr = new Error("timeout")
+      timeoutErr.name = "TimeoutError"
+      vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(timeoutErr)
+      expect((await proxyStream("/api/chat/stream")).status).toBe(504)
     })
   })
 

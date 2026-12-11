@@ -79,7 +79,7 @@ describe("EasyText", () => {
 
 describe("ChatPanel", () => {
   it("preserva lo storico tra chiusura e riapertura e mostra il red-flag 112", async () => {
-    vi.spyOn(api, "chat").mockResolvedValue({
+    vi.spyOn(api, "chatStream").mockResolvedValue({
       risposta: "Chiama subito il 112 o vai al pronto soccorso.",
       fonti: [],
       sessione_id: "sess-1",
@@ -123,6 +123,100 @@ describe("ChatPanel", () => {
     )
     await waitFor(() => {
       expect(screen.queryByText("Non riesco a respirare")).not.toBeInTheDocument()
+    })
+  })
+
+  it("mostra 4 domande rapide nella chat vuota, streaming progressivo e pulsante Interrompi", async () => {
+    let resolveStream!: (value: Awaited<ReturnType<typeof api.chatStream>>) => void
+    let capturedSignal: AbortSignal | undefined
+    vi.spyOn(api, "chatStream").mockImplementation((_body, callbacks, signal) => {
+      capturedSignal = signal
+      callbacks?.onStatus?.("Preparo la risposta con le fonti...", "generazione")
+      callbacks?.onDelta?.("Tachipirina allevia ")
+      callbacks?.onDelta?.("dolore e febbre.")
+      return new Promise((resolve) => {
+        resolveStream = resolve
+      })
+    })
+
+    render(<ChatPanel farmacoId="012745_01" isOpen={true} onClose={vi.fn()} />)
+
+    const domandaRapida = screen.getByRole("button", {
+      name: "A cosa serve questo farmaco?",
+    })
+    expect(
+      screen.getByRole("button", { name: "Come e quanto devo prenderlo?" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: "Quali sono gli effetti indesiderati più comuni?",
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: "Posso prenderlo in gravidanza o con altri farmaci?",
+      })
+    ).toBeInTheDocument()
+
+    fireEvent.click(domandaRapida)
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Preparo la risposta con le fonti...")
+      ).toBeInTheDocument()
+    })
+    expect(
+      screen.getByText("Tachipirina allevia dolore e febbre.")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Interrompi" })
+    ).toBeInTheDocument()
+
+    resolveStream({
+      risposta: "Tachipirina allevia dolore e febbre.",
+      fonti: [
+        {
+          blocco_id: "012745_01_1_00",
+          documento: "Foglio illustrativo TACHIPIRINA",
+          sezione: "1. Che cos'è Tachipirina",
+          paragrafo: "1",
+          testo_evidenziato: "alleviando il dolore e riducendo la febbre",
+          verificata: true,
+        },
+      ],
+      sessione_id: "sess-stream",
+      fallback_usato: false,
+    })
+
+    expect(
+      await screen.findByRole("button", {
+        name: /Vai alla fonte 1: 1\. Che cos'è Tachipirina/i,
+      })
+    ).toBeInTheDocument()
+    expect(capturedSignal?.aborted).toBe(false)
+  })
+
+  it("interrompe una richiesta SSE in corso al click su Interrompi", async () => {
+    let capturedSignal: AbortSignal | undefined
+    vi.spyOn(api, "chatStream").mockImplementation((_body, callbacks, signal) => {
+      capturedSignal = signal
+      callbacks?.onStatus?.("Cerco nel foglio illustrativo...", "ricerca")
+      return new Promise(() => {})
+    })
+
+    render(<ChatPanel farmacoId="012745_01" isOpen={true} onClose={vi.fn()} />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Come e quanto devo prenderlo?" })
+    )
+
+    const btnStop = await screen.findByRole("button", { name: "Interrompi" })
+    fireEvent.click(btnStop)
+
+    expect(capturedSignal?.aborted).toBe(true)
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "Interrompi" })
+      ).not.toBeInTheDocument()
     })
   })
 })

@@ -81,6 +81,11 @@ export interface ChatResponse {
   disclaimer?: string
 }
 
+export interface ChatStreamCallbacks {
+  onStatus?: (messaggio: string, fase: string, reset?: boolean) => void
+  onDelta?: (testo: string) => void
+}
+
 export interface SchermataGuida {
   id: string
   titolo: string
@@ -182,6 +187,22 @@ export interface InterazioniResponse {
   disclaimer: string
 }
 
+async function readErrorMessage(res: Response): Promise<string> {
+  let messaggio = `Errore API ${res.status}`
+  try {
+    const body = await res.json()
+    const detail = body?.error?.message ?? body?.detail
+    if (typeof detail === "string") {
+      messaggio = detail
+    } else if (Array.isArray(detail)) {
+      messaggio = "Dati non validi"
+    }
+  } catch {
+    // risposta non JSON: manteniamo il messaggio generico
+  }
+  return messaggio
+}
+
 async function fetchJSON<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
   if (!headers.has("Content-Type")) {
@@ -194,22 +215,31 @@ async function fetchJSON<T>(input: RequestInfo | URL, init?: RequestInit): Promi
   })
 
   if (!res.ok) {
-    let messaggio = `Errore API ${res.status}`
-    try {
-      const body = await res.json()
-      const detail = body?.error?.message ?? body?.detail
-      if (typeof detail === "string") {
-        messaggio = detail
-      } else if (Array.isArray(detail)) {
-        messaggio = "Dati non validi"
-      }
-    } catch {
-      // risposta non JSON: manteniamo il messaggio generico
-    }
-    throw new Error(messaggio)
+    throw new Error(await readErrorMessage(res))
   }
 
   return res.json()
+}
+
+function parseSseBlock(block: string): { event: string; data: unknown } | null {
+  const lines = block.split("\n")
+  let eventName = "message"
+  const dataLines: string[] = []
+  for (const rawLine of lines) {
+    if (!rawLine || rawLine.startsWith(":")) continue
+    if (rawLine.startsWith("event:")) {
+      eventName = rawLine.slice(6).trim()
+    } else if (rawLine.startsWith("data:")) {
+      dataLines.push(rawLine.slice(5).trimStart())
+    }
+  }
+  if (dataLines.length === 0) return null
+  const rawData = dataLines.join("\n")
+  try {
+    return { event: eventName, data: JSON.parse(rawData) }
+  } catch {
+    return { event: eventName, data: rawData }
+  }
 }
 
 export const api = {
@@ -251,6 +281,93 @@ export const api = {
       body: JSON.stringify(body),
       signal,
     }),
+
+  chatStream: async (
+    body: {
+      farmaco_id: string
+      messaggio: string
+      storico: { ruolo: string; testo: string }[]
+      sessione_id?: string
+    },
+    callbacks?: ChatStreamCallbacks,
+    signal?: AbortSignal
+  ): Promise<ChatResponse> => {
+    const res = await fetch("/api/chat/stream", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal,
+    })
+
+    if (!res.ok) {
+      throw new Error(await readErrorMessage(res))
+    }
+
+    if (!res.body) {
+      return (await res.json()) as ChatResponse
+    }
+
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ""
+    let finalResponse: ChatResponse | null = null
+
+    const handleBlock = (block: string) => {
+      const parsed = parseSseBlock(block)
+      if (!parsed || typeof parsed.data !== "object" || parsed.data === null) {
+        return
+      }
+      const payload = parsed.data as Record<string, unknown>
+      if (parsed.event === "status") {
+        callbacks?.onStatus?.(
+          String(payload.messaggio ?? ""),
+          String(payload.fase ?? ""),
+          Boolean(payload.reset)
+        )
+      } else if (parsed.event === "delta") {
+        const testo = typeof payload.testo === "string" ? payload.testo : ""
+        if (testo) callbacks?.onDelta?.(testo)
+      } else if (parsed.event === "done") {
+        finalResponse = payload as unknown as ChatResponse
+      } else if (parsed.event === "error") {
+        throw new Error(
+          typeof payload.messaggio === "string" && payload.messaggio
+            ? payload.messaggio
+            : "Servizio chat non disponibile al momento."
+        )
+      }
+    }
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n")
+        let sep = buffer.indexOf("\n\n")
+        while (sep !== -1) {
+          const block = buffer.slice(0, sep)
+          buffer = buffer.slice(sep + 2)
+          handleBlock(block)
+          sep = buffer.indexOf("\n\n")
+        }
+      }
+      buffer += decoder.decode().replace(/\r\n/g, "\n")
+      if (buffer.trim()) {
+        handleBlock(buffer)
+      }
+    } finally {
+      reader.releaseLock()
+    }
+
+    if (!finalResponse) {
+      throw new Error("Risposta incompleta dal servizio chat. Riprova tra poco.")
+    }
+    return finalResponse
+  },
 
   getGuida: (id: string, signal?: AbortSignal): Promise<GuidaResponse> =>
     fetchJSON(`/api/farmaco/${encodeURIComponent(id)}/guida`, { signal }),

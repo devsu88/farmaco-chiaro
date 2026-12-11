@@ -244,3 +244,30 @@ export async function proxyToBackend(
     return isTimeout(error) ? timeoutResponse() : backendUnavailable()
   }
 }
+
+/**
+ * Inoltra uno stream Server-Sent Events (text/event-stream) dal backend
+ * senza buffering intermedio. Errori non-2xx restano JSON con lo status reale.
+ */
+export async function proxyStream(
+  path: string,
+  init?: RequestInit,
+  request?: Request
+): Promise<NextResponse> {
+  try {
+    const res = await fetch(`${BACKEND_URL}${path}`, buildInit(init, request))
+    if (!res.ok) {
+      return new NextResponse(await res.text(), {
+        status: res.status,
+        headers: passthroughHeaders(res, "application/json"),
+      })
+    }
+
+    const headers = passthroughHeaders(res, "text/event-stream; charset=utf-8")
+    headers["cache-control"] = "no-store, no-transform"
+    headers["x-accel-buffering"] = "no"
+    return new NextResponse(res.body, { status: res.status, headers })
+  } catch (error) {
+    return isTimeout(error) ? timeoutResponse() : backendUnavailable()
+  }
+}
