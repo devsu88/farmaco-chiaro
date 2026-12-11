@@ -259,7 +259,14 @@ export function SearchBar({
                     attivo ? "bg-blue-50 text-blue-950" : "hover:bg-gray-50"
                   }`}
                 >
-                  <div className="font-semibold text-gray-900">{r.nome}</div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-semibold text-gray-900">{r.nome}</div>
+                    {r.n_formulazioni && r.n_formulazioni > 1 && (
+                      <span className="inline-flex shrink-0 items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-sm font-medium text-blue-900">
+                        {r.n_formulazioni} formulazioni
+                      </span>
+                    )}
+                  </div>
                   <div className="text-sm text-gray-600">
                     {r.principio_attivo} — {r.motivo}
                   </div>

@@ -167,7 +167,10 @@ def _arricchisci_metadati(blocco: dict[str, Any]) -> dict[str, Any]:
 
 def _blocco_escluso(blocco: dict[str, Any], scenario: dict[str, Any]) -> bool:
     sottosezioni_escluse = set(scenario.get("sottosezioni_escluse") or ())
+    sezioni_escluse = set(scenario.get("sezioni_escluse") or ())
     if blocco.get("sottosezione_key") in sottosezioni_escluse:
+        return True
+    if blocco.get("sezione_key") in sezioni_escluse:
         return True
     if "composizione" in sottosezioni_escluse and blocco.get("sezione_key") == "composizione":
         return True
@@ -215,6 +218,22 @@ def _seleziona_blocco(
                 key=lambda b: rank_retrieval.get(b["blocco_id"], len(risultati_meta) + 1)
             )
             return candidati_strutturati[0]
+
+    # 1b. Sezione strutturata esplicita (es. "conservazione" per la Sezione 5).
+    sezioni = set(scenario.get("sezioni") or ())
+    if sezioni:
+        candidati_sezione = [
+            b
+            for b in tutti_blocchi
+            if b.get("sezione_key") in sezioni
+            and not _blocco_escluso(b, scenario)
+            and (b.get("testo") or "").strip()
+        ]
+        if candidati_sezione:
+            candidati_sezione.sort(
+                key=lambda b: rank_retrieval.get(b["blocco_id"], len(risultati_meta) + 1)
+            )
+            return candidati_sezione[0]
 
     # 2. Match ancora nei risultati ordinati dal retrieval.
     for risultato in risultati_meta:

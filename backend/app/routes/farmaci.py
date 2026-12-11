@@ -9,6 +9,7 @@ from app import farmaci
 from app.schemas import (
     DocumentoResponse,
     FarmacoDetail,
+    FormulazioniResponse,
     GuidaResponse,
     SchedaResponse,
 )
@@ -40,6 +41,23 @@ def get_farmaco(farmaco_id: FarmacoId) -> dict:
         "nome": farmaco.nome,
         "principio_attivo": farmaco.principio_attivo,
         "sezioni": sezioni,
+        "formulazioni": farmaci.formulazioni_sorelle(farmaco_id),
+    }
+
+
+@router.get("/farmaci/{farmaco_id}/formulazioni", response_model=FormulazioniResponse)
+def get_formulazioni(farmaco_id: FarmacoId) -> dict:
+    """Elenca tutte le formulazioni (stesso drug_id AIFA) del medicinale."""
+    farmaco = farmaci.get(farmaco_id)
+    if farmaco is None:
+        raise HTTPException(status_code=404, detail=f"Farmaco {farmaco_id} non trovato")
+
+    return {
+        "farmaco_id": farmaco.id,
+        "drug_id": farmaco.drug_id,
+        "nome": farmaco.nome,
+        "principio_attivo": farmaco.principio_attivo,
+        "formulazioni": farmaci.formulazioni_sorelle(farmaco_id),
     }
 
 

@@ -173,7 +173,7 @@ export function ScenarioWizard({
         role="dialog"
         aria-modal="true"
         aria-labelledby="scenario-titolo"
-        className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl shadow-xl"
+        className="w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl shadow-xl"
       >
         <div className="sticky top-0 bg-white border-b border-gray-200 p-4 flex items-start justify-between gap-3">
           <div>
@@ -219,16 +219,16 @@ export function ScenarioWizard({
               {scenari.length === 0 && !error && (
                 <p className="text-sm text-gray-600">Carico gli scenari...</p>
               )}
-              <ul className="space-y-2.5">
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {scenari.map((scenario) => (
-                  <li key={scenario.id}>
+                  <li key={scenario.id} className="flex">
                     <button
                       type="button"
                       onClick={() => void scegli(scenario.id)}
-                      className="w-full min-h-[44px] text-left p-4 border border-gray-200 rounded-xl hover:border-blue-500 hover:bg-blue-50 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      className="flex w-full min-h-[44px] items-start gap-3 text-left p-4 border border-gray-200 rounded-xl hover:border-blue-500 hover:bg-blue-50 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-600"
                     >
                       <span
-                        className="inline-block align-middle mr-3"
+                        className="mt-0.5 shrink-0"
                         aria-hidden="true"
                       >
                         <IconaGuida
@@ -237,11 +237,13 @@ export function ScenarioWizard({
                           className="text-blue-700"
                         />
                       </span>
-                      <span className="font-semibold text-gray-900">
-                        {scenario.titolo}
-                      </span>
-                      <span className="block text-sm text-gray-700 mt-1 ml-9">
-                        {scenario.descrizione}
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold text-gray-900">
+                          {scenario.titolo}
+                        </span>
+                        <span className="block text-sm text-gray-700 mt-1 leading-snug">
+                          {scenario.descrizione}
+                        </span>
                       </span>
                     </button>
                   </li>

@@ -1,10 +1,18 @@
 // Client API same-origin: il browser chiama sempre le route proxy di Next.
 
+export interface FormulazioneItem {
+  id: string
+  nome: string
+  etichetta: string
+  corrente: boolean
+}
+
 export interface FarmacoDetail {
   id: string
   nome: string
   principio_attivo: string
   sezioni: Record<string, string>
+  formulazioni?: FormulazioneItem[]
 }
 
 export interface SearchResult {
@@ -13,6 +21,7 @@ export interface SearchResult {
   principio_attivo: string
   score: number
   motivo: string
+  n_formulazioni?: number
 }
 
 export interface SearchResponse {

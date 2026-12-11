@@ -19,11 +19,27 @@ DEFAULT_DISCLAIMER = (
 )
 
 
+class FormulazioneItem(BaseModel):
+    id: str
+    nome: str
+    etichetta: str
+    corrente: bool = False
+
+
+class FormulazioniResponse(BaseModel):
+    farmaco_id: str
+    drug_id: str
+    nome: str
+    principio_attivo: str
+    formulazioni: list[FormulazioneItem] = Field(default_factory=list)
+
+
 class FarmacoDetail(BaseModel):
     id: str
     nome: str
     principio_attivo: str
     sezioni: dict[str, str]
+    formulazioni: list[FormulazioneItem] = Field(default_factory=list)
 
 
 class SearchResult(BaseModel):
@@ -32,6 +48,7 @@ class SearchResult(BaseModel):
     principio_attivo: str
     score: float
     motivo: str
+    n_formulazioni: int = 1
 
 
 class SearchResponse(BaseModel):

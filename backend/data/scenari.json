@@ -1,5 +1,5 @@
 {
-  "versione": 2,
+  "versione": 3,
   "nota": "Testi di sicurezza rivisti per la demo. Le risposte sono sempre estratte dal foglio illustrativo; le azioni sono indicazioni generali e non sostituiscono medico o farmacista.",
   "scenari": [
     {
@@ -72,6 +72,87 @@
       "azione": "Chieda al medico o al farmacista prima di bere alcol. L'alcol può aumentare alcuni effetti indesiderati. Non guidi se si sente male.",
       "urgenza": "normale",
       "fallback_risposta": "Il foglio illustrativo non riporta indicazioni specifiche sull'alcol. Chieda al medico o al farmacista."
+    },
+    {
+      "id": "gravidanza_allattamento",
+      "titolo": "Gravidanza e allattamento",
+      "icona": "cuore",
+      "descrizione": "Cosa sapere se è incinta o sta allattando.",
+      "query": "gravidanza allattamento incinta allatta al seno fertilità",
+      "sottosezioni": ["gravidanza", "allattamento"],
+      "ancore": [
+        "gravidanza e allattamento",
+        "gravidanza",
+        "allattamento",
+        "incinta",
+        "allatta al seno",
+        "fertilità"
+      ],
+      "azione": "Se è in gravidanza, pensa di esserlo, sta pianificando una gravidanza o sta allattando al seno, chieda sempre consiglio al medico o al farmacista prima di prendere questo medicinale.",
+      "urgenza": "contatta_medico",
+      "fallback_risposta": "Il foglio illustrativo non riporta indicazioni specifiche su gravidanza e allattamento. Chieda sempre al medico o al farmacista prima di usare questo medicinale."
+    },
+    {
+      "id": "guida_macchinari",
+      "titolo": "Posso guidare o usare macchinari?",
+      "icona": "volante",
+      "descrizione": "Effetti su attenzione, sonnolenza e guida.",
+      "query": "guida di veicoli uso di macchinari capacità di guidare sonnolenza capogiri",
+      "sottosezioni": ["guida"],
+      "ancore": [
+        "guida di veicoli",
+        "uso di macchinari",
+        "capacità di guidare",
+        "guidare",
+        "macchinari"
+      ],
+      "azione": "Non guidi veicoli e non usi macchinari se avverte sonnolenza, capogiri, vista offuscata o ridotta prontezza di riflessi. In caso di dubbio chieda al medico o al farmacista.",
+      "urgenza": "normale",
+      "fallback_risposta": "Il foglio illustrativo non riporta indicazioni specifiche sulla guida di veicoli o sull'uso di macchinari. Se avverte sonnolenza o capogiri non guidi e chieda al medico o al farmacista."
+    },
+    {
+      "id": "bambini_anziani",
+      "titolo": "Bambini e anziani",
+      "icona": "famiglia",
+      "descrizione": "Avvertenze e dosaggi per età pediatrica o anziana.",
+      "query": "bambini adolescenti anziani posologia uso nei bambini età pediatrica pazienti anziani",
+      "sottosezioni": ["bambini"],
+      "sottosezioni_escluse": ["eccipienti", "composizione", "segnalazione"],
+      "sezioni_escluse": ["conservazione", "composizione"],
+      "escludi_pattern": ["portata\\s+dei\\s+bambini"],
+      "ancore": [
+        "bambini e adolescenti",
+        "uso nei bambini",
+        "nei bambini",
+        "pazienti anziani",
+        "negli anziani",
+        "età pediatrica",
+        "bambini",
+        "anziani"
+      ],
+      "azione": "Nei bambini, negli adolescenti e negli anziani il dosaggio e le precauzioni possono essere diversi da quelli degli adulti. Segua sempre le indicazioni del foglio illustrativo e chieda conferma al medico o al farmacista.",
+      "urgenza": "contatta_medico",
+      "fallback_risposta": "Il foglio illustrativo non riporta indicazioni specifiche separate per bambini o anziani. Chieda sempre al medico o al farmacista prima di somministrare il medicinale."
+    },
+    {
+      "id": "conservazione_scadenza",
+      "titolo": "Come conservarlo e scadenza",
+      "icona": "termometro",
+      "descrizione": "Temperatura, validità e smaltimento.",
+      "query": "come conservare questo medicinale temperatura data di scadenza fuori dalla vista",
+      "sezioni": ["conservazione"],
+      "sottosezioni": ["conservazione"],
+      "ancore": [
+        "data di scadenza",
+        "non conservare",
+        "conservare",
+        "scadenza",
+        "fuori dalla vista",
+        "temperatura"
+      ],
+      "azione": "Tenga sempre il medicinale fuori dalla vista e dalla portata dei bambini e non lo usi dopo la data di scadenza. Non getti i medicinali scaduti nei rifiuti domestici o nell'acqua di scarico: chieda al farmacista come smaltirli.",
+      "urgenza": "normale",
+      "fallback_risposta": "Il foglio illustrativo non riporta istruzioni specifiche di conservazione. Tenga il medicinale fuori dalla portata dei bambini, rispetti la data di scadenza sulla scatola e chieda al farmacista in caso di dubbi."
     }
   ]
 }

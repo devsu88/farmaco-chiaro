@@ -4,6 +4,8 @@ import { HighlightSpan } from "../HighlightSpan"
 import { EasyText } from "../EasyText"
 import { ChatPanel } from "../ChatPanel"
 import { SearchBar } from "../SearchBar"
+import { FormulazioniSwitcher } from "../FormulazioniSwitcher"
+import { ScenarioWizard } from "../ScenarioWizard"
 import { GuidedMode } from "@/app/farmaco/[id]/guida/GuidedMode"
 import { ShareCard } from "@/app/scheda/[id]/ShareCard"
 import { api, type GuidaResponse, type SchedaResponse } from "@/lib/api"
@@ -131,6 +133,7 @@ describe("SearchBar", () => {
           principio_attivo: "Paracetamolo",
           motivo: "nome",
           score: 10,
+          n_formulazioni: 12,
         },
       ],
     })
@@ -146,6 +149,7 @@ describe("SearchBar", () => {
     await waitFor(() => {
       expect(screen.getByRole("listbox")).toBeInTheDocument()
     })
+    expect(screen.getByText("12 formulazioni")).toBeInTheDocument()
 
     fireEvent.keyDown(input, { key: "ArrowDown" })
     expect(input).toHaveAttribute(
@@ -253,5 +257,141 @@ describe("ShareCard", () => {
       const qrImg = screen.getByAltText("Codice QR per aprire questa scheda")
       expect(qrImg.getAttribute("src")).toContain("data:image/svg+xml")
     })
+  })
+})
+
+describe("FormulazioniSwitcher", () => {
+  it("non renderizza nulla se esiste una sola formulazione", () => {
+    const { container } = render(
+      <FormulazioniSwitcher
+        nomeFarmaco="Farmaco Singolo"
+        formulazioni={[
+          {
+            id: "000001_01",
+            nome: "Farmaco Singolo 10 mg",
+            etichetta: "10 mg compresse",
+            corrente: true,
+          },
+        ]}
+      />
+    )
+    expect(container.firstChild).toBeNull()
+  })
+
+  it("mantiene visibile la formulazione corrente anche oltre la soglia ed espande tutte le 12", () => {
+    const formulazioni = Array.from({ length: 12 }, (_, idx) => ({
+      id: `012745_${String(idx + 1).padStart(2, "0")}`,
+      nome: `TACHIPIRINA formulazione ${idx + 1}`,
+      etichetta: `Formulazione ${idx + 1}`,
+      corrente: idx === 8,
+    }))
+
+    render(
+      <FormulazioniSwitcher
+        nomeFarmaco="TACHIPIRINA formulazione 9"
+        formulazioni={formulazioni}
+      />
+    )
+
+    expect(
+      screen.getByText("Stai leggendo la formulazione giusta?")
+    ).toBeInTheDocument()
+    expect(screen.getByText("12 formulazioni")).toBeInTheDocument()
+
+    // La formulazione corrente (#9) è visibile già in modalità compatta con aria-current="page".
+    const corrente = screen.getByRole("link", { name: "Formulazione 9" })
+    expect(corrente).toHaveAttribute("aria-current", "page")
+    expect(corrente).toHaveAttribute("href", "/farmaco/012745_09")
+    expect(
+      screen.queryByRole("link", { name: "Formulazione 12" })
+    ).not.toBeInTheDocument()
+
+    const espandi = screen.getByRole("button", {
+      name: "Mostra tutte le 12 formulazioni",
+    })
+    expect(espandi).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(espandi)
+
+    expect(
+      screen.getByRole("link", { name: "Formulazione 12" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Mostra meno formulazioni" })
+    ).toHaveAttribute("aria-expanded", "true")
+  })
+})
+
+describe("ScenarioWizard", () => {
+  it("mostra gli 8 scenari, risolve gravidanza e allattamento e apre la fonte citata", async () => {
+    vi.spyOn(api, "getScenari").mockResolvedValue({
+      scenari: [
+        { id: "dose_dimenticata", titolo: "Ho dimenticato una dose", icona: "orologio", descrizione: "Dimenticanza", urgenza: "normale" },
+        { id: "dose_doppia", titolo: "Ho preso una dose doppia", icona: "doppia", descrizione: "Sovradosaggio", urgenza: "contatta_medico" },
+        { id: "reazione_avversa", titolo: "Sto male dopo averlo preso", icona: "allerta", descrizione: "Reazione", urgenza: "emergenza" },
+        { id: "alcol", titolo: "Posso bere alcol?", icona: "bicchiere", descrizione: "Alcol", urgenza: "normale" },
+        { id: "gravidanza_allattamento", titolo: "Gravidanza e allattamento", icona: "cuore", descrizione: "Gravidanza", urgenza: "contatta_medico" },
+        { id: "guida_macchinari", titolo: "Posso guidare o usare macchinari?", icona: "volante", descrizione: "Guida", urgenza: "normale" },
+        { id: "bambini_anziani", titolo: "Bambini e anziani", icona: "famiglia", descrizione: "Età", urgenza: "contatta_medico" },
+        { id: "conservazione_scadenza", titolo: "Come conservarlo e scadenza", icona: "termometro", descrizione: "Conservazione", urgenza: "normale" },
+      ],
+    })
+    vi.spyOn(api, "risolviScenario").mockResolvedValue({
+      scenario_id: "gravidanza_allattamento",
+      farmaco_id: "012745_01",
+      titolo: "Gravidanza e allattamento",
+      risposta: "In gravidanza usare solo se necessario e alla dose più bassa efficace.",
+      azione: "Chieda sempre consiglio al medico o al farmacista.",
+      urgenza: "contatta_medico",
+      trovato: true,
+      fonti: [
+        {
+          blocco_id: "012745_01_2_07",
+          documento: "Foglio illustrativo TACHIPIRINA",
+          sezione: "2. Cosa deve sapere prima di prendere il medicinale",
+          paragrafo: "Gravidanza e allattamento",
+          testo_evidenziato: "In gravidanza usare solo se necessario",
+          verificata: true,
+        },
+      ],
+    })
+
+    const onClose = vi.fn()
+    const onHighlight = vi.fn()
+    render(
+      <ScenarioWizard
+        farmacoId="012745_01"
+        open={true}
+        onClose={onClose}
+        onHighlightSource={onHighlight}
+      />
+    )
+
+    const btnGravidanza = await screen.findByRole("button", {
+      name: /Gravidanza e allattamento/i,
+    })
+    expect(
+      screen.getByRole("button", { name: /Come conservarlo e scadenza/i })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /Posso guidare o usare macchinari\?/i })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /Bambini e anziani/i })
+    ).toBeInTheDocument()
+
+    fireEvent.click(btnGravidanza)
+
+    await waitFor(() => {
+      expect(screen.getByText("Contatta il medico")).toBeInTheDocument()
+    })
+    expect(
+      screen.getByText(/In gravidanza usare solo se necessario/i)
+    ).toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Vai alla fonte: 2\. Cosa deve sapere/i })
+    )
+    expect(onHighlight).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

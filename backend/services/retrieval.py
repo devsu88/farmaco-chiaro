@@ -742,6 +742,7 @@ def _farmaci_lessicali(query: str) -> list[dict[str, Any]]:
                 "principio_attivo": farmaco.principio_attivo,
                 "score": round(score, 2),
                 "motivo": motivo,
+                "n_formulazioni": len(farmaci.per_drug_id(farmaco.drug_id)) or 1,
             }
         )
 
@@ -808,6 +809,7 @@ def _fuse_farmaci(
                         "Corrispondenza nel contenuto del foglio "
                         "(ricerca semantica)"
                     ),
+                    "n_formulazioni": len(farmaci.per_drug_id(farmaco.drug_id)) or 1,
                 },
                 "rrf": 0.0,
                 "rank_lex": None,

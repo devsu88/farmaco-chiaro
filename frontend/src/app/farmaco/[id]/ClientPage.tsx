@@ -18,6 +18,7 @@ import {
   type SimplifyResponse,
 } from "@/lib/api"
 import { AccessibilitaBar } from "@/components/AccessibilitaBar"
+import { FormulazioniSwitcher } from "@/components/FormulazioniSwitcher"
 import { OriginalDocument } from "@/components/OriginalDocument"
 import { EasyText } from "@/components/EasyText"
 import { ChatPanel } from "@/components/ChatPanel"
@@ -628,6 +629,11 @@ export default function ClientPage({
         id="contenuto-principale"
         className="mx-auto max-w-6xl px-4 py-6"
       >
+        <FormulazioniSwitcher
+          formulazioni={farmaco.formulazioni ?? []}
+          nomeFarmaco={farmaco.nome}
+        />
+
         {!semplificando && simplifyError && (
           <div
             role="alert"

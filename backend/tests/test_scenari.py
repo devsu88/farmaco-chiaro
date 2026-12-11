@@ -8,13 +8,17 @@ from services.scenari import elenco_scenari, risolvi_scenario
 FARMACI = ["012745_01", "004763_01", "026089_01", "025669_01", "020766_02"]
 
 
-def test_elenco_scenari_contiene_i_quattro_della_demo():
+def test_elenco_scenari_contiene_tutti_gli_otto_scenari():
     ids = [scenario["id"] for scenario in elenco_scenari()]
     assert ids == [
         "dose_dimenticata",
         "dose_doppia",
         "reazione_avversa",
         "alcol",
+        "gravidanza_allattamento",
+        "guida_macchinari",
+        "bambini_anziani",
+        "conservazione_scadenza",
     ]
 
 
@@ -150,3 +154,79 @@ def test_scenario_inesistente():
 def test_farmaco_inesistente():
     with pytest.raises(KeyError):
         risolvi_scenario("dose_dimenticata", "farmaco_inesistente")
+
+
+@pytest.mark.parametrize("farmaco_id", FARMACI)
+def test_gravidanza_allattamento_trova_passaggio_citato(farmaco_id):
+    from services.retrieval import blocchi_per_farmaco
+
+    risultato = risolvi_scenario("gravidanza_allattamento", farmaco_id)
+    assert risultato["trovato"] is True
+    assert risultato["urgenza"] == "contatta_medico"
+    assert risultato["fonti"]
+    fonte = risultato["fonti"][0]
+    testi = {b["blocco_id"]: b["testo"] for b in blocchi_per_farmaco(farmaco_id)}
+    assert fonte["testo_evidenziato"] in testi[fonte["blocco_id"]]
+    assert any(
+        parola in risultato["risposta"].lower()
+        for parola in ("gravidanza", "allattamento", "fertilità", "incinta")
+    )
+
+
+@pytest.mark.parametrize("farmaco_id", FARMACI)
+def test_guida_macchinari_trova_passaggio_citato(farmaco_id):
+    from services.retrieval import blocchi_per_farmaco
+
+    risultato = risolvi_scenario("guida_macchinari", farmaco_id)
+    assert risultato["trovato"] is True
+    assert risultato["fonti"]
+    fonte = risultato["fonti"][0]
+    testi = {b["blocco_id"]: b["testo"] for b in blocchi_per_farmaco(farmaco_id)}
+    assert fonte["testo_evidenziato"] in testi[fonte["blocco_id"]]
+    assert any(
+        parola in risultato["risposta"].lower()
+        for parola in ("guid", "macchinar", "veicol", "sonnolenza", "capogiri")
+    )
+
+
+@pytest.mark.parametrize("farmaco_id", FARMACI)
+def test_bambini_anziani_trova_passaggio_senza_citare_conservazione(farmaco_id):
+    from services.retrieval import blocchi_per_farmaco
+
+    risultato = risolvi_scenario("bambini_anziani", farmaco_id)
+    assert risultato["trovato"] is True
+    assert risultato["urgenza"] == "contatta_medico"
+    assert risultato["fonti"]
+    fonte = risultato["fonti"][0]
+    testi = {b["blocco_id"]: b["testo"] for b in blocchi_per_farmaco(farmaco_id)}
+    assert fonte["testo_evidenziato"] in testi[fonte["blocco_id"]]
+    assert "portata dei bambini" not in risultato["risposta"].lower()
+    assert "come conservare" not in fonte["sezione"].lower()
+
+
+@pytest.mark.parametrize("farmaco_id", FARMACI)
+def test_conservazione_scadenza_cita_sezione_5(farmaco_id):
+    from services.retrieval import blocchi_per_farmaco
+
+    risultato = risolvi_scenario("conservazione_scadenza", farmaco_id)
+    assert risultato["trovato"] is True
+    assert risultato["fonti"]
+    fonte = risultato["fonti"][0]
+    testi = {b["blocco_id"]: b["testo"] for b in blocchi_per_farmaco(farmaco_id)}
+    assert fonte["testo_evidenziato"] in testi[fonte["blocco_id"]]
+    assert any(
+        parola in (fonte["sezione"] + " " + risultato["risposta"]).lower()
+        for parola in ("conserv", "scadenza", "temperatura")
+    )
+
+
+def test_bambini_anziani_non_cita_mai_conservazione_sul_catalogo():
+    from app import farmaci
+
+    for item in farmaci.all():
+        risultato = risolvi_scenario("bambini_anziani", item.id)
+        if not risultato["trovato"]:
+            continue
+        fonte = risultato["fonti"][0]
+        assert "portata dei bambini" not in risultato["risposta"].lower(), item.id
+        assert "come conservare" not in fonte["sezione"].lower(), item.id

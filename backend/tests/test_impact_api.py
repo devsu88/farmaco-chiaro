@@ -23,7 +23,7 @@ def test_guida_farmaco_inesistente_404():
 def test_elenco_scenari_endpoint():
     risposta = client.get("/api/scenari")
     assert risposta.status_code == 200
-    assert len(risposta.json()["scenari"]) == 4
+    assert len(risposta.json()["scenari"]) == 8
 
 
 def test_scenario_endpoint():
