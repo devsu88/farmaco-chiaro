@@ -1,11 +1,42 @@
 "use client"
 
-import { useState } from "react"
+import { useCallback, useSyncExternalStore } from "react"
 import Link from "next/link"
 import type { FormulazioneItem } from "@/lib/api"
 
 const SOGLIA_COMPATTA = 4
 const VISIBILI_COMPATTE = 3
+
+// Stato di espansione condiviso per gruppo farmaco (prefisso drug_id) così
+// navigando tra formulazioni dello stesso medicinale l'elenco resta aperto
+// nell'ordine naturale senza richiudersi né scambiare posizione.
+const gruppiEspansi = new Set<string>()
+const listeners = new Set<() => void>()
+
+function subscribeGruppi(callback: () => void): () => void {
+  listeners.add(callback)
+  return () => {
+    listeners.delete(callback)
+  }
+}
+
+function toggleGruppoEspanso(gruppoKey: string): void {
+  if (gruppiEspansi.has(gruppoKey)) {
+    gruppiEspansi.delete(gruppoKey)
+  } else {
+    gruppiEspansi.add(gruppoKey)
+  }
+  listeners.forEach((fn) => fn())
+}
+
+export function resetFormulazioniEspanso(): void {
+  gruppiEspansi.clear()
+}
+
+function chiaveGruppo(formulazioni: FormulazioneItem[]): string {
+  const primo = formulazioni[0]?.id ?? ""
+  return primo.split("_")[0] || primo
+}
 
 interface FormulazioniSwitcherProps {
   formulazioni: FormulazioneItem[]
@@ -16,7 +47,16 @@ export function FormulazioniSwitcher({
   formulazioni,
   nomeFarmaco,
 }: FormulazioniSwitcherProps) {
-  const [espanso, setEspanso] = useState(false)
+  const gruppoKey = chiaveGruppo(formulazioni)
+  const getSnapshot = useCallback(
+    () => gruppiEspansi.has(gruppoKey),
+    [gruppoKey]
+  )
+  const espanso = useSyncExternalStore(
+    subscribeGruppi,
+    getSnapshot,
+    () => false
+  )
 
   if (formulazioni.length <= 1) {
     return null
@@ -25,12 +65,17 @@ export function FormulazioniSwitcher({
   const deveTroncare = !espanso && formulazioni.length > SOGLIA_COMPATTA
   let visibili = formulazioni
   if (deveTroncare) {
-    const prime = formulazioni.slice(0, VISIBILI_COMPATTE)
-    const corrente = formulazioni.find((item) => item.corrente)
-    if (corrente && !prime.some((item) => item.id === corrente.id)) {
-      visibili = [...prime.slice(0, VISIBILI_COMPATTE - 1), corrente]
+    const correnteIdx = formulazioni.findIndex((item) => item.corrente)
+    if (correnteIdx >= VISIBILI_COMPATTE) {
+      // Finestra contigua che include la formulazione attiva preservando
+      // sempre l'ordine naturale delle formulazioni (nessuno scambio di posto).
+      const start = Math.max(
+        0,
+        Math.min(correnteIdx - 1, formulazioni.length - VISIBILI_COMPATTE)
+      )
+      visibili = formulazioni.slice(start, start + VISIBILI_COMPATTE)
     } else {
-      visibili = prime
+      visibili = formulazioni.slice(0, VISIBILI_COMPATTE)
     }
   }
 
@@ -79,7 +124,7 @@ export function FormulazioniSwitcher({
           <button
             type="button"
             aria-expanded={espanso}
-            onClick={() => setEspanso((prev) => !prev)}
+            onClick={() => toggleGruppoEspanso(gruppoKey)}
             className="inline-flex min-h-[44px] items-center rounded-md border border-blue-300 bg-white px-3.5 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
           >
             {espanso

@@ -4,7 +4,10 @@ import { HighlightSpan } from "../HighlightSpan"
 import { EasyText } from "../EasyText"
 import { ChatPanel } from "../ChatPanel"
 import { SearchBar } from "../SearchBar"
-import { FormulazioniSwitcher } from "../FormulazioniSwitcher"
+import {
+  FormulazioniSwitcher,
+  resetFormulazioniEspanso,
+} from "../FormulazioniSwitcher"
 import { ScenarioWizard } from "../ScenarioWizard"
 import { GuidedMode } from "@/app/farmaco/[id]/guida/GuidedMode"
 import { ShareCard } from "@/app/scheda/[id]/ShareCard"
@@ -24,6 +27,7 @@ vi.mock("qrcode", () => ({
 afterEach(() => {
   vi.restoreAllMocks()
   window.localStorage.clear()
+  resetFormulazioniEspanso()
   delete document.documentElement.dataset.fcContrast
   delete document.documentElement.dataset.fcFont
 })
@@ -417,6 +421,43 @@ describe("FormulazioniSwitcher", () => {
     expect(
       screen.getByRole("button", { name: "Mostra meno formulazioni" })
     ).toHaveAttribute("aria-expanded", "true")
+  })
+
+  it("resta espanso e mantiene l'ordine naturale cambiando formulazione dello stesso farmaco", () => {
+    const buildList = (activeIdx: number) =>
+      Array.from({ length: 12 }, (_, idx) => ({
+        id: `012745_${String(idx + 1).padStart(2, "0")}`,
+        nome: `TACHIPIRINA formulazione ${idx + 1}`,
+        etichetta: `Formulazione ${idx + 1}`,
+        corrente: idx === activeIdx,
+      }))
+
+    const { unmount } = render(
+      <FormulazioniSwitcher
+        nomeFarmaco="TACHIPIRINA formulazione 1"
+        formulazioni={buildList(0)}
+      />
+    )
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Mostra tutte le 12 formulazioni" })
+    )
+    unmount()
+
+    // Simula navigazione client alla formulazione #10 dello stesso drug_id:
+    // l'elenco deve restare espanso con tutte le 12 formulazioni nell'ordine originale.
+    render(
+      <FormulazioniSwitcher
+        nomeFarmaco="TACHIPIRINA formulazione 10"
+        formulazioni={buildList(9)}
+      />
+    )
+    const links = screen.getAllByRole("link")
+    expect(links).toHaveLength(12)
+    expect(links.map((el) => el.textContent)).toEqual(
+      Array.from({ length: 12 }, (_, idx) => `Formulazione ${idx + 1}`)
+    )
+    expect(links[9]).toHaveAttribute("aria-current", "page")
   })
 })
 
