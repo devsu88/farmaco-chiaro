@@ -227,3 +227,68 @@ class SchedaResponse(BaseModel):
     dose_dimenticata_trovata: bool = True
     fonti: list[FonteCitata] = Field(default_factory=list)
     disclaimer: str
+
+
+class FarmacoRiferimento(BaseModel):
+    id: str
+    nome: str
+
+
+class FarmacoSintesi(BaseModel):
+    id: str
+    nome: str
+    principio_attivo: str
+    atc: str = ""
+
+
+class InterazioniRequest(BaseModel):
+    farmaco_ids: list[str] = Field(min_length=2, max_length=6)
+
+    @field_validator("farmaco_ids")
+    @classmethod
+    def _valida_ids(cls, value: list[str]) -> list[str]:
+        import re
+
+        puliti: list[str] = []
+        visti: set[str] = set()
+        for item in value:
+            fid = item.strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", fid):
+                raise ValueError(f"ID farmaco non valido: {item!r}")
+            if fid not in visti:
+                visti.add(fid)
+                puliti.append(fid)
+        if len(puliti) < 2:
+            raise ValueError("Seleziona almeno due medicinali distinti da confrontare.")
+        return puliti
+
+
+class DoppionePrincipioAttivo(BaseModel):
+    principio_attivo: str
+    farmaci_coinvolti: list[FarmacoRiferimento] = Field(default_factory=list)
+    stessa_specialita: bool = False
+    gravita: Literal["alta"] = "alta"
+    messaggio: str
+    fonti: list[FonteCitata] = Field(default_factory=list)
+
+
+class InterazioneSegnalata(BaseModel):
+    farmaco_fonte_id: str
+    farmaco_fonte_nome: str
+    farmaco_altro_id: str
+    farmaco_altro_nome: str
+    gravita: Literal["alta", "attenzione"]
+    tipo: Literal["controindicazione", "interazione_foglio"]
+    motivo: str
+    estratto: str
+    fonte: FonteCitata
+
+
+class InterazioniResponse(BaseModel):
+    farmaci: list[FarmacoSintesi] = Field(default_factory=list)
+    stato: Literal["segnalazioni_alte", "attenzione", "nessuna_menzione_trovata"]
+    sintesi: str
+    azione: str
+    doppioni: list[DoppionePrincipioAttivo] = Field(default_factory=list)
+    interazioni: list[InterazioneSegnalata] = Field(default_factory=list)
+    disclaimer: str = DEFAULT_DISCLAIMER

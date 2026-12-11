@@ -10,6 +10,7 @@ import {
   IconaCheckCircle,
   IconaHeadphones,
   IconaInfo,
+  IconaLayers,
   IconaX,
 } from "@/components/Icone"
 import { FARMACI_COMUNI, TOTALE_FARMACI } from "@/lib/farmaci-comuni"
@@ -114,6 +115,36 @@ export default function Home() {
             mano.
           </p>
         </div>
+
+        <section
+          aria-labelledby="titolo-piu-farmaci"
+          className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4"
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+            <IconaLayers
+              size={20}
+              className="mt-0.5 shrink-0 text-blue-700"
+            />
+            <div>
+              <h2
+                id="titolo-piu-farmaci"
+                className="text-base font-bold text-slate-900"
+              >
+                Prendi più di un farmaco?
+              </h2>
+              <p className="mt-0.5 text-sm text-slate-700 leading-relaxed">
+                Controlla doppioni di principio attivo e possibili interazioni
+                citate nei fogli illustrativi AIFA.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/interazioni"
+            className="inline-flex min-h-[44px] shrink-0 items-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
+          >
+            Controlla più farmaci
+          </Link>
+        </section>
 
         <section aria-labelledby="titolo-piu-consultati" className="mt-6">
           <h2

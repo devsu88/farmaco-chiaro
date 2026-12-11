@@ -139,6 +139,49 @@ export interface SchedaResponse {
   disclaimer: string
 }
 
+export interface FarmacoRiferimento {
+  id: string
+  nome: string
+}
+
+export interface FarmacoSintesi {
+  id: string
+  nome: string
+  principio_attivo: string
+  atc: string
+}
+
+export interface DoppionePrincipioAttivo {
+  principio_attivo: string
+  farmaci_coinvolti: FarmacoRiferimento[]
+  stessa_specialita: boolean
+  gravita: "alta"
+  messaggio: string
+  fonti: FonteCitata[]
+}
+
+export interface InterazioneSegnalata {
+  farmaco_fonte_id: string
+  farmaco_fonte_nome: string
+  farmaco_altro_id: string
+  farmaco_altro_nome: string
+  gravita: "alta" | "attenzione"
+  tipo: "controindicazione" | "interazione_foglio"
+  motivo: string
+  estratto: string
+  fonte: FonteCitata
+}
+
+export interface InterazioniResponse {
+  farmaci: FarmacoSintesi[]
+  stato: "segnalazioni_alte" | "attenzione" | "nessuna_menzione_trovata"
+  sintesi: string
+  azione: string
+  doppioni: DoppionePrincipioAttivo[]
+  interazioni: InterazioneSegnalata[]
+  disclaimer: string
+}
+
 async function fetchJSON<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
   if (!headers.has("Content-Type")) {
@@ -226,6 +269,16 @@ export const api = {
     fetchJSON(`/api/scenari/${encodeURIComponent(scenarioId)}`, {
       method: "POST",
       body: JSON.stringify({ farmaco_id: farmacoId }),
+      signal,
+    }),
+
+  controllaInterazioni: (
+    farmacoIds: string[],
+    signal?: AbortSignal
+  ): Promise<InterazioniResponse> =>
+    fetchJSON("/api/interazioni", {
+      method: "POST",
+      body: JSON.stringify({ farmaco_ids: farmacoIds }),
       signal,
     }),
 }

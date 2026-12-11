@@ -48,6 +48,7 @@ html[data-fc-contrast="high"] .bg-gray-50,
 html[data-fc-contrast="high"] .bg-gray-100,
 html[data-fc-contrast="high"] .bg-blue-50,
 html[data-fc-contrast="high"] .bg-amber-50,
+html[data-fc-contrast="high"] .bg-red-50,
 html[data-fc-contrast="high"] .bg-green-50 {
   background-color: #000000 !important;
   color: #fef9c3 !important;

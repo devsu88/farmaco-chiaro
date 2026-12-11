@@ -13,7 +13,7 @@ from app import farmaci
 from app.config import FRONTEND_ORIGINS
 from app.observability import RequestLogMiddleware, configure_logging
 from app.rate_limit import RequestBodyLimitMiddleware
-from app.routes import chat, rag, search, simplify, tts
+from app.routes import chat, interazioni, rag, search, simplify, tts
 from app.routes import farmaci as farmaci_routes
 from app.routes import scenari as scenari_routes
 from app.version import BUILD_TIME, COMMIT_SHA
@@ -59,6 +59,7 @@ app.include_router(simplify.router, prefix="/api")
 app.include_router(tts.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 app.include_router(scenari_routes.router, prefix="/api")
+app.include_router(interazioni.router, prefix="/api")
 app.include_router(rag.router, prefix="/api")
 
 

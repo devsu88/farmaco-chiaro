@@ -31,6 +31,7 @@ import {
   IconaBookOpen,
   IconaCheckCircle,
   IconaCompass,
+  IconaLayers,
   IconaMessage,
   IconaRefresh,
   IconaVolume2,
@@ -562,6 +563,14 @@ export default function ClientPage({
             >
               Cosa faccio se…?
             </button>
+
+            <Link
+              href={`/interazioni?farmaco=${encodeURIComponent(farmacoId)}`}
+              className={azioneNeutra}
+            >
+              <IconaLayers size={16} />
+              Prendo altri farmaci
+            </Link>
 
             <button
               type="button"

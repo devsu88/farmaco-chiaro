@@ -8,7 +8,12 @@ import { FormulazioniSwitcher } from "../FormulazioniSwitcher"
 import { ScenarioWizard } from "../ScenarioWizard"
 import { GuidedMode } from "@/app/farmaco/[id]/guida/GuidedMode"
 import { ShareCard } from "@/app/scheda/[id]/ShareCard"
+import { InterazioniClient } from "@/app/interazioni/InterazioniClient"
 import { api, type GuidaResponse, type SchedaResponse } from "@/lib/api"
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
+}))
 
 vi.mock("qrcode", () => ({
   default: {
@@ -393,5 +398,111 @@ describe("ScenarioWizard", () => {
     )
     expect(onHighlight).toHaveBeenCalledTimes(1)
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("InterazioniClient", () => {
+  it("esegue un esempio rapido mostrando doppioni citati e link al foglio originale", async () => {
+    const spy = vi.spyOn(api, "controllaInterazioni").mockResolvedValue({
+      farmaci: [
+        {
+          id: "012745_01",
+          nome: "TACHIPIRINA 1000 mg compresse",
+          principio_attivo: "PARACETAMOLO",
+          atc: "N02BE01",
+        },
+        {
+          id: "026608_01",
+          nome: "Efferalgan adulti 1000 mg compresse effervescenti",
+          principio_attivo: "PARACETAMOLO",
+          atc: "N02BE01",
+        },
+      ],
+      stato: "segnalazioni_alte",
+      sintesi: "Sono emerse segnalazioni importanti nei fogli illustrativi selezionati.",
+      azione: "Mostri questo elenco al medico o al farmacista prima di assumere questi farmaci insieme.",
+      doppioni: [
+        {
+          principio_attivo: "Paracetamolo",
+          farmaci_coinvolti: [
+            { id: "012745_01", nome: "TACHIPIRINA 1000 mg compresse" },
+            { id: "026608_01", nome: "Efferalgan adulti 1000 mg compresse effervescenti" },
+          ],
+          stessa_specialita: false,
+          gravita: "alta",
+          messaggio: "Più medicinali selezionati contengono Paracetamolo.",
+          fonti: [
+            {
+              blocco_id: "012745_01_2_06",
+              documento: "Foglio illustrativo TACHIPIRINA",
+              sezione: "2. Cosa deve sapere",
+              paragrafo: "Altri medicinali e Tachipirina",
+              testo_evidenziato: "medicinali che contengono paracetamolo.",
+              verificata: true,
+            },
+          ],
+        },
+      ],
+      interazioni: [],
+      disclaimer:
+        "Le informazioni provengono dal foglio illustrativo AIFA. Non sostituisce il medico o il farmacista.",
+    })
+
+    render(<InterazioniClient />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Tachipirina \+ Efferalgan/i })
+    )
+
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledWith(
+        ["012745_01", "026608_01"],
+        expect.any(AbortSignal)
+      )
+    })
+
+    expect(
+      await screen.findByText("Stesso principio attivo: Paracetamolo")
+    ).toBeInTheDocument()
+    const linkFonte = screen.getByRole("link", {
+      name: /Leggi nel foglio originale: Foglio illustrativo TACHIPIRINA/i,
+    })
+    expect(linkFonte).toHaveAttribute(
+      "href",
+      "/farmaco/012745_01?fonte=012745_01_2_06"
+    )
+    expect(
+      screen.getByRole("button", { name: "Ascolta il riepilogo" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Non sostituisce il medico o il farmacista/i)
+    ).toBeInTheDocument()
+  })
+
+  it("in assenza di menzioni mostra esplicitamente che non garantisce assenza di interazioni", async () => {
+    vi.spyOn(api, "controllaInterazioni").mockResolvedValue({
+      farmaci: [
+        { id: "034248_01", nome: "Gaviscon Advance", principio_attivo: "SODIO ALGINATO", atc: "A02BX13" },
+        { id: "028242_02", nome: "DRAVYR 5% crema", principio_attivo: "ACICLOVIR", atc: "D06BB03" },
+      ],
+      stato: "nessuna_menzione_trovata",
+      sintesi: "Nei fogli illustrativi analizzati non risultano menzioni esplicite.",
+      azione:
+        "L'assenza di menzioni nei fogli analizzati non garantisce che non esistano interazioni. Chieda sempre conferma al medico o al farmacista.",
+      doppioni: [],
+      interazioni: [],
+      disclaimer:
+        "Le informazioni provengono dal foglio illustrativo AIFA. Non sostituisce il medico o il farmacista.",
+    })
+
+    render(<InterazioniClient />)
+    fireEvent.click(screen.getByRole("button", { name: /Aspirina \+ Moment/i }))
+
+    expect(
+      await screen.findByText("Nessuna menzione trovata nei fogli")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/non garantisce che non esistano interazioni/i)
+    ).toBeInTheDocument()
   })
 })
