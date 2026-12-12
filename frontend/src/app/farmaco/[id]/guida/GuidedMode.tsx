@@ -74,7 +74,7 @@ export function GuidedMode({
   }, [farmacoId, hasInitial, stop])
 
   useEffect(() => {
-    titoloRef.current?.focus()
+    titoloRef.current?.focus({ preventScroll: true })
   }, [indice, guida])
 
   if (loading) {

@@ -265,6 +265,66 @@ describe("SearchBar", () => {
     fireEvent.keyDown(input, { key: "Enter" })
     expect(onSelect).toHaveBeenCalledWith("012745_01", "Tachipirina 1000 mg")
   })
+
+  it("svuota i risultati sotto i 2 caratteri, mostra il suggerimento fuzzy e non ripete il badge formulazioni", async () => {
+    const searchSpy = vi.spyOn(api, "search").mockImplementation(async (q) => {
+      if (q === "tachipirina") {
+        return {
+          query: q,
+          risultati: [
+            {
+              id: "012745_03",
+              nome: "TACHIPIRINA 500 mg compresse",
+              principio_attivo: "PARACETAMOLO",
+              motivo: "nome",
+              score: 120,
+              n_formulazioni: 12,
+            },
+            {
+              id: "012745_01",
+              nome: "TACHIPIRINA 1000 mg compresse",
+              principio_attivo: "PARACETAMOLO",
+              motivo: "nome",
+              score: 118,
+              n_formulazioni: 12,
+            },
+          ],
+        }
+      }
+      return {
+        query: q,
+        risultati: [],
+        suggerimento: q === "takipirina" ? "Tachipirina" : null,
+      }
+    })
+
+    const onQueryChange = vi.fn()
+    render(<SearchBar onSelect={vi.fn()} onQueryChange={onQueryChange} />)
+    const input = screen.getByRole("combobox")
+
+    // 1. Ricerca valida: badge "12 formulazioni" mostrato solo sulla prima riga del drug_id 012745.
+    fireEvent.change(input, { target: { value: "tachipirina" } })
+    await waitFor(() => {
+      expect(screen.getByRole("listbox")).toBeInTheDocument()
+    })
+    expect(screen.getAllByText("12 formulazioni")).toHaveLength(1)
+
+    // 2. Riducendo a 1 carattere ("a") i vecchi risultati spariscono subito e non parte fetch.
+    const chiamatePrima = searchSpy.mock.calls.length
+    fireEvent.change(input, { target: { value: "a" } })
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
+    expect(onQueryChange).toHaveBeenCalledWith("a")
+    await new Promise((r) => setTimeout(r, 300))
+    expect(searchSpy.mock.calls.length).toBe(chiamatePrima)
+
+    // 3. Refuso "takipirina": mostra bottone "Forse cercavi Tachipirina?" e nessun "Tylenol".
+    fireEvent.change(input, { target: { value: "takipirina" } })
+    const btnSugg = await screen.findByRole("button", {
+      name: /Forse cercavi Tachipirina/i,
+    })
+    expect(btnSugg).toBeInTheDocument()
+    expect(screen.queryByText(/Tylenol/i)).not.toBeInTheDocument()
+  })
 })
 
 describe("GuidedMode", () => {

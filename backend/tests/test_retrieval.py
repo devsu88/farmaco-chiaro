@@ -174,3 +174,34 @@ def test_reset_cache_ricarica_gli_artefatti():
     assert cerca("alcol", "020766_02", limite=1)
     reset_cache()
     assert cerca("alcol", "020766_02", limite=1)
+
+
+def test_cerca_farmaci_scarta_query_un_carattere_e_input_speciali():
+    assert cerca_farmaci("a") == []
+    assert cerca_farmaci("1") == []
+    assert cerca_farmaci("<script>alert(1)</script> %_';--") == []
+    assert cerca_farmaci("%%%___---") == []
+
+
+def test_cerca_farmaci_ranking_mette_orali_adulti_prima_di_infusione_e_lattanti():
+    top_tachi = [r["nome"].lower() for r in cerca_farmaci("tachipirina", limite=4)]
+    assert top_tachi
+    assert "500 mg compresse" in top_tachi[0]
+    assert not any("infusione" in nome or "neonati" in nome for nome in top_tachi[:3])
+
+    top_eff = [r["nome"].lower() for r in cerca_farmaci("efferalgan", limite=3)]
+    assert top_eff
+    assert "lattanti" not in top_eff[0]
+
+    # Se l'utente cerca esplicitamente la forma speciale, resta prima.
+    top_inf = cerca_farmaci("tachipirina infusione", limite=3)
+    assert top_inf and "infusione" in top_inf[0]["nome"].lower()
+
+
+def test_suggerisci_farmaco_corregge_refusi_comuni_e_ignora_rumore():
+    from services.retrieval import suggerisci_farmaco
+
+    assert suggerisci_farmaco("takipirina") == "Tachipirina"
+    assert suggerisci_farmaco("aspirinna") == "Aspirina"
+    assert suggerisci_farmaco("<script>alert(1)</script>") is None
+    assert suggerisci_farmaco("a") is None

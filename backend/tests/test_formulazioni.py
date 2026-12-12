@@ -55,8 +55,9 @@ def test_endpoint_farmaco_e_formulazioni_restituiscono_elenco_coerente():
     assert r_detail.status_code == 200
     detail = r_detail.json()
     assert len(detail["formulazioni"]) == 12
-    assert detail["formulazioni"][0]["id"] == "012745_01"
-    assert detail["formulazioni"][0]["corrente"] is True
+    assert detail["formulazioni"][0]["id"] == "012745_03"  # 500 mg compresse prima di 1000 mg
+    corrente = next(f for f in detail["formulazioni"] if f["id"] == "012745_01")
+    assert corrente["corrente"] is True
 
     r_form = client.get("/api/farmaci/012745_01/formulazioni")
     assert r_form.status_code == 200
@@ -66,6 +67,23 @@ def test_endpoint_farmaco_e_formulazioni_restituiscono_elenco_coerente():
     assert body["formulazioni"] == detail["formulazioni"]
 
     assert client.get("/api/farmaci/inesistente/formulazioni").status_code == 404
+
+
+def test_ordinamento_clinico_formulazioni_mette_orali_adulti_prima_di_pediatriche_e_infusione():
+    tachi = farmaci.formulazioni_sorelle("012745_01")
+    etichette_tachi = [str(item["etichetta"]).lower() for item in tachi]
+    assert etichette_tachi[0] == "500 mg compresse"
+    assert etichette_tachi[1] == "1000 mg compresse"
+    assert "infusione" in etichette_tachi[-1]
+
+    eff = farmaci.formulazioni_sorelle("026608_03")
+    etichette_eff = [str(item["etichetta"]).lower() for item in eff]
+    assert etichette_eff[0] == "500 mg compresse"
+    assert "lattanti" in etichette_eff[-1]
+
+    moment = farmaci.formulazioni_sorelle("025669_03")
+    etichette_moment = [str(item["etichetta"]).lower() for item in moment]
+    assert etichette_moment[0] == "200 mg compresse rivestite"
 
 
 def test_search_espone_n_formulazioni_corretto():

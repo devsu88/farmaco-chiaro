@@ -92,7 +92,7 @@ export function ChatPanel({
 
   useEffect(() => {
     if (!isOpen) return
-    inputRef.current?.focus()
+    inputRef.current?.focus({ preventScroll: true })
   }, [isOpen])
 
   const interrompi = () => {
@@ -201,7 +201,7 @@ export function ChatPanel({
       }}
       className={`${
         isOpen ? "flex" : "hidden"
-      } bg-white border border-gray-200 rounded-lg shadow-sm flex-col h-[70vh] lg:h-[calc(100vh-10rem)] lg:sticky lg:top-36`}
+      } bg-white border border-gray-200 rounded-lg shadow-sm flex-col h-[70vh] lg:h-[calc(100vh-var(--fc-header-h,152px)-28px)] lg:sticky lg:top-[calc(var(--fc-header-h,152px)+12px)] scroll-mt-[calc(var(--fc-header-h,152px)+12px)]`}
     >
       <div className="border-t-2 border-t-blue-600 p-4 border-b border-gray-200 flex items-center justify-between gap-2">
         <div>

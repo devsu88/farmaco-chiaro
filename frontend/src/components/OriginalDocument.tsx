@@ -40,10 +40,18 @@ export function OriginalDocument({
       const container = containerRef.current
       const elemento = document.getElementById(`blocco-${bloccoAttivo}`)
       if (!elemento) return
+      // Se il blocco citato è il primo della sua sezione, includi anche il titolo <h2>
+      // sopra di esso per non lasciarlo nascosto sotto il banner "Fonte citata".
+      const sezioneHeading = elemento.closest("section")?.querySelector("h2")
+      const targetEl =
+        sezioneHeading && elemento.previousElementSibling === sezioneHeading
+          ? sezioneHeading
+          : elemento
+
       if (container && container.scrollHeight > container.clientHeight) {
         const containerRect = container.getBoundingClientRect()
-        const elemRect = elemento.getBoundingClientRect()
-        const headerOffset = (stickyHeaderRef.current?.offsetHeight ?? 0) + 12
+        const elemRect = targetEl.getBoundingClientRect()
+        const headerOffset = (stickyHeaderRef.current?.offsetHeight ?? 0) + 16
         const targetTop =
           container.scrollTop +
           (elemRect.top - containerRect.top) -
@@ -57,10 +65,26 @@ export function OriginalDocument({
           container.scrollTop = Math.max(0, targetTop)
         }
       } else {
-        elemento.scrollIntoView({
-          behavior: scrollBehaviorPreferito(),
-          block: "center",
-        })
+        const pageHeader = document.querySelector("header")
+        const pageHeaderH = pageHeader?.getBoundingClientRect().height ?? 0
+        const innerHeaderH = stickyHeaderRef.current?.offsetHeight ?? 0
+        const targetY =
+          targetEl.getBoundingClientRect().top +
+          window.scrollY -
+          pageHeaderH -
+          innerHeaderH -
+          16
+        if (typeof window.scrollTo === "function") {
+          window.scrollTo({
+            top: Math.max(0, targetY),
+            behavior: scrollBehaviorPreferito(),
+          })
+        } else {
+          targetEl.scrollIntoView?.({
+            behavior: scrollBehaviorPreferito(),
+            block: "start",
+          })
+        }
       }
     })
     return () => window.cancelAnimationFrame(frame)

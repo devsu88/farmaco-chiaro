@@ -10,20 +10,27 @@ import {
 import { api, type SearchResult } from "@/lib/api"
 
 const MAX_QUERY_LENGTH = 200
+const MIN_QUERY_LENGTH = 2
+const DEBOUNCE_MS = 250
 
 interface SearchBarProps {
   onSelect: (farmacoId: string, nome?: string) => void
+  onSelectItem?: (item: SearchResult) => void
+  onQueryChange?: (query: string) => void
   placeholder?: string
 }
 
-type StatoRicerca = "idle" | "loading" | "risultati" | "vuoto" | "errore"
+type StatoRicerca = "idle" | "corto" | "loading" | "risultati" | "vuoto" | "errore"
 
 export function SearchBar({
   onSelect,
+  onSelectItem,
+  onQueryChange,
   placeholder = "Cerca un farmaco...",
 }: SearchBarProps) {
   const [query, setQuery] = useState("")
   const [risultati, setRisultati] = useState<SearchResult[]>([])
+  const [suggerimento, setSuggerimento] = useState<string | null>(null)
   const [stato, setStato] = useState<StatoRicerca>("idle")
   const [isOpen, setIsOpen] = useState(false)
   const [indiceAttivo, setIndiceAttivo] = useState(-1)
@@ -37,6 +44,7 @@ export function SearchBar({
     abortRef.current?.abort()
     abortRef.current = null
     setRisultati([])
+    setSuggerimento(null)
     setIsOpen(false)
     setIndiceAttivo(-1)
     setStato("idle")
@@ -45,29 +53,45 @@ export function SearchBar({
   const seleziona = useCallback(
     (item: SearchResult) => {
       onSelect(item.id, item.nome)
+      onSelectItem?.(item)
       setQuery("")
       chiudi()
     },
-    [onSelect, chiudi]
+    [onSelect, onSelectItem, chiudi]
   )
 
   const cerca = useCallback(async (q: string) => {
     const runId = ++runIdRef.current
     abortRef.current?.abort()
-    if (!q.trim()) {
+    const trimmed = q.trim()
+    if (!trimmed) {
       setRisultati([])
+      setSuggerimento(null)
       setIsOpen(false)
       setIndiceAttivo(-1)
       setStato("idle")
       return
     }
+    if (trimmed.length < MIN_QUERY_LENGTH) {
+      setRisultati([])
+      setSuggerimento(null)
+      setIndiceAttivo(-1)
+      setStato("corto")
+      setIsOpen(true)
+      return
+    }
     const controller = new AbortController()
     abortRef.current = controller
+    setRisultati([])
+    setSuggerimento(null)
+    setIndiceAttivo(-1)
     setStato("loading")
+    setIsOpen(true)
     try {
-      const res = await api.search(q, controller.signal)
+      const res = await api.search(trimmed, controller.signal)
       if (runId !== runIdRef.current) return
       setRisultati(res.risultati)
+      setSuggerimento(res.suggerimento ?? null)
       setIndiceAttivo(-1)
       setStato(res.risultati.length > 0 ? "risultati" : "vuoto")
       setIsOpen(true)
@@ -76,6 +100,7 @@ export function SearchBar({
       if (err instanceof Error && err.name === "AbortError") return
       console.error("Errore ricerca:", err)
       setRisultati([])
+      setSuggerimento(null)
       setIndiceAttivo(-1)
       setStato("errore")
       setIsOpen(true)
@@ -83,7 +108,11 @@ export function SearchBar({
   }, [])
 
   useEffect(() => {
-    const timer = setTimeout(() => cerca(query), 150)
+    const trimmed = query.trim()
+    if (trimmed.length < MIN_QUERY_LENGTH) {
+      return
+    }
+    const timer = setTimeout(() => void cerca(trimmed), DEBOUNCE_MS)
     return () => clearTimeout(timer)
   }, [query, cerca])
 
@@ -106,18 +135,55 @@ export function SearchBar({
 
   const cambiaQuery = (valore: string) => {
     setQuery(valore)
-    if (!valore.trim()) chiudi()
+    onQueryChange?.(valore)
+    const trimmed = valore.trim()
+    if (!trimmed) {
+      chiudi()
+      return
+    }
+    runIdRef.current += 1
+    abortRef.current?.abort()
+    abortRef.current = null
+    setRisultati([])
+    setSuggerimento(null)
+    setIndiceAttivo(-1)
+    if (trimmed.length < MIN_QUERY_LENGTH) {
+      setStato("corto")
+      setIsOpen(true)
+    } else {
+      setStato("loading")
+      setIsOpen(true)
+    }
+  }
+
+  const applicaSuggerimento = (termine: string) => {
+    setQuery(termine)
+    onQueryChange?.(termine)
+    void cerca(termine)
+    inputRef.current?.focus()
   }
 
   const reset = () => {
     chiudi()
     setQuery("")
+    onQueryChange?.("")
     inputRef.current?.focus()
   }
 
-  const haRisultati = risultati.length > 0
-  const mostraMessaggio = stato === "vuoto" || stato === "errore"
+  const haRisultati = risultati.length > 0 && stato === "risultati"
+  const mostraMessaggio =
+    stato === "corto" || stato === "loading" || stato === "vuoto" || stato === "errore"
   const listaAperta = isOpen && (haRisultati || mostraMessaggio)
+
+  const primaRigaConBadge = new Set<string>()
+  const gruppiVisti = new Set<string>()
+  for (const r of risultati) {
+    const gruppoId = r.id.split("_")[0] || r.id
+    if (r.n_formulazioni && r.n_formulazioni > 1 && !gruppiVisti.has(gruppoId)) {
+      gruppiVisti.add(gruppoId)
+      primaRigaConBadge.add(r.id)
+    }
+  }
 
   const onInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape") {
@@ -246,6 +312,7 @@ export function SearchBar({
           {haRisultati ? (
             risultati.map((r, idx) => {
               const attivo = idx === indiceAttivo
+              const mostraBadgeFormulazioni = primaRigaConBadge.has(r.id)
               return (
                 <button
                   key={r.id}
@@ -261,7 +328,7 @@ export function SearchBar({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="font-semibold text-gray-900">{r.nome}</div>
-                    {r.n_formulazioni && r.n_formulazioni > 1 && (
+                    {mostraBadgeFormulazioni && (
                       <span className="inline-flex shrink-0 items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-sm font-medium text-blue-900">
                         {r.n_formulazioni} formulazioni
                       </span>
@@ -273,14 +340,37 @@ export function SearchBar({
                 </button>
               )
             })
+          ) : stato === "corto" ? (
+            <p role="status" className="p-4 text-sm text-slate-700">
+              Digita almeno {MIN_QUERY_LENGTH} caratteri per cercare un farmaco, un principio attivo o un sintomo.
+            </p>
+          ) : stato === "loading" ? (
+            <p role="status" className="p-4 text-sm text-slate-700">
+              Ricerca in corso…
+            </p>
           ) : stato === "errore" ? (
             <p role="alert" className="p-4 text-sm text-red-800">
               La ricerca non è al momento disponibile. Controlla la connessione e riprova.
             </p>
           ) : (
-            <p role="status" className="p-4 text-sm text-gray-700">
-              Non ho trovato «{query.trim()}». Prova con il principio attivo (es. paracetamolo invece di Tylenol).
-            </p>
+            <div role="status" className="p-4 text-sm text-gray-700 space-y-2">
+              <p>
+                Non ho trovato «{query.trim()}».{" "}
+                {suggerimento ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => applicaSuggerimento(suggerimento)}
+                      className="font-semibold text-blue-800 underline underline-offset-2 hover:text-blue-950 focus:outline-none focus:ring-2 focus:ring-blue-600 rounded-sm"
+                    >
+                      Forse cercavi {suggerimento}?
+                    </button>
+                  </>
+                ) : (
+                  "Prova con il principio attivo (es. paracetamolo invece di Tachipirina)."
+                )}
+              </p>
+            </div>
           )}
         </div>
       )}

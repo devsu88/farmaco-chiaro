@@ -7,11 +7,11 @@ export interface FarmacoComune {
 }
 
 export const FARMACI_COMUNI: FarmacoComune[] = [
-  { id: "012745_01", nome: "Tachipirina" },
-  { id: "025669_01", nome: "Moment" },
-  { id: "034248_04", nome: "Gaviscon Advance" },
-  { id: "004763_01", nome: "Aspirina" },
-  { id: "034764_02", nome: "Subitene" },
+  { id: "012745_03", nome: "Tachipirina 500 mg compresse" },
+  { id: "025669_03", nome: "Moment 200 mg compresse rivestite" },
+  { id: "004763_01", nome: "Aspirina 500 mg compresse" },
+  { id: "034248_04", nome: "Gaviscon Advance compresse masticabili" },
+  { id: "034764_02", nome: "Subitene 200 mg compresse rivestite" },
 ]
 
 // Numero di farmaci unici nel catalogo (drug_id distinti in

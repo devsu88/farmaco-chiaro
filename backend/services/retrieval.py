@@ -16,6 +16,7 @@ quando esplicitamente richiesta.
 """
 from __future__ import annotations
 
+import difflib
 import json
 import logging
 import math
@@ -166,6 +167,8 @@ _blocchi_per_farmaco: dict[str, list[dict[str, Any]]] = {}
 _home_postings: dict[str, list[tuple[str, float, float]]] = {}
 _home_idf: dict[str, float] = {}
 _home_meta: dict[str, dict[str, Any]] = {}
+_vocabolario_suggerimenti: dict[str, str] = {}
+_SUSPICIOUS_QUERY_RE = re.compile(r"[<>{};]|--|%_")
 
 
 def _normalizza_testo(testo: str) -> str:
@@ -293,9 +296,65 @@ def _build_home_index(chunks: list[dict[str, Any]]) -> tuple[
     return postings, idf, meta
 
 
+def _build_suggestion_vocab() -> dict[str, str]:
+    vocab: dict[str, str] = {}
+    for item in farmaci.all():
+        parole_nome: list[str] = []
+        for parola in item.nome.split():
+            if any(ch.isdigit() for ch in parola):
+                break
+            pulita = parola.strip(",.;:()/-")
+            if not pulita:
+                continue
+            parole_nome.append(pulita)
+            if len(parole_nome) >= 2:
+                break
+        if parole_nome:
+            primo = parole_nome[0]
+            k_primo = _normalizza_testo(primo)
+            if len(k_primo) >= 4 and k_primo not in vocab:
+                vocab[k_primo] = primo[0].upper() + primo[1:].lower()
+            if len(parole_nome) >= 2:
+                coppia = " ".join(parole_nome)
+                k_coppia = _normalizza_testo(coppia)
+                if len(k_coppia) >= 5 and k_coppia not in vocab:
+                    vocab[k_coppia] = coppia.title()
+        for pa in item.principi_attivi or (
+            [item.principio_attivo] if item.principio_attivo else []
+        ):
+            pa_clean = pa.strip()
+            k_pa = _normalizza_testo(pa_clean)
+            if len(k_pa) >= 4 and k_pa not in vocab:
+                vocab[k_pa] = pa_clean[0].upper() + pa_clean[1:].lower()
+    return vocab
+
+
+def suggerisci_farmaco(query: str) -> str | None:
+    """Suggerisce il nome/principio attivo più vicino per refusi (es. 'takipirina' -> 'Tachipirina')."""
+    raw = (query or "").strip()
+    if len(raw) < 3 or _SUSPICIOUS_QUERY_RE.search(raw):
+        return None
+    query_norm = _normalizza_testo(raw).strip()
+    if len(query_norm) < 3 or not any(ch.isalpha() for ch in query_norm):
+        return None
+    _load()
+    if not _vocabolario_suggerimenti:
+        return None
+    matches = difflib.get_close_matches(
+        query_norm,
+        _vocabolario_suggerimenti.keys(),
+        n=1,
+        cutoff=0.72,
+    )
+    if not matches:
+        return None
+    migliore = _vocabolario_suggerimenti[matches[0]]
+    return None if migliore.lower() == query_norm else migliore
+
+
 def _load() -> None:
     global _loaded, _chunks, _chunk_by_id, _blocchi, _blocchi_per_farmaco
-    global _chunks_per_farmaco_map, _home_postings, _home_idf, _home_meta
+    global _chunks_per_farmaco_map, _home_postings, _home_idf, _home_meta, _vocabolario_suggerimenti
 
     if _loaded:
         return
@@ -328,6 +387,7 @@ def _load() -> None:
             chunks_per_farmaco.setdefault(chunk.get("farmaco_id", ""), []).append(chunk)
 
         postings, idf, meta = _build_home_index(chunks)
+        vocab = _build_suggestion_vocab()
 
         # Popoliamo tutti i dizionari prima di impostare `_loaded = True`
         # così nessun thread osserva stato parziale.
@@ -339,6 +399,7 @@ def _load() -> None:
         _home_postings = postings
         _home_idf = idf
         _home_meta = meta
+        _vocabolario_suggerimenti = vocab
         _loaded = True
 
 
@@ -628,17 +689,23 @@ def _match_exact_words(query_tokens: list[str], target_tokens: list[str]) -> boo
 def _farmaci_lessicali(query: str) -> list[dict[str, Any]]:
     """Ricerca lessicale rapida (<10 ms) su indice invertito precomputato."""
     _load()
-    query_norm = _normalizza_testo(query).strip()
-    if not query_norm:
+    raw_query = (query or "").strip()
+    if _SUSPICIOUS_QUERY_RE.search(raw_query):
+        return []
+    query_norm = _normalizza_testo(raw_query).strip()
+    if len(query_norm) < 2 or not any(ch.isalpha() for ch in query_norm):
         return []
 
     raw_tokens = _tokenizza_raw(query_norm)
     termini_query = tokenizza(query_norm)
     termini_espansi = tokenizza(espandi_sinonimi(query_norm))
     termini_extra = [t for t in termini_espansi if t not in set(termini_query)]
+    termini_alfa = {t for t in termini_query if any(ch.isalpha() for ch in t)}
+    termini_extra_alfa = {t for t in termini_extra if any(ch.isalpha() for ch in t)}
 
     punteggi: dict[str, float] = {}
     match_indicazioni: dict[str, bool] = {}
+    match_alfa: set[str] = set()
 
     # 1. Lookup O(postings) nell'indice invertito (sinonimi pesati 0.65 vs query originale).
     for termine, peso_termine in [(t, 1.0) for t in termini_query] + [
@@ -647,8 +714,11 @@ def _farmaci_lessicali(query: str) -> list[dict[str, Any]]:
         idf = _home_idf.get(termine, 0.0)
         if idf <= 0:
             continue
+        is_alfa = termine in termini_alfa or termine in termini_extra_alfa
         for farmaco_id, top_weight, score_tf in _home_postings.get(termine, ()):
             punteggi[farmaco_id] = punteggi.get(farmaco_id, 0.0) + idf * score_tf * peso_termine
+            if is_alfa:
+                match_alfa.add(farmaco_id)
             if top_weight >= HOME_SECTION_WEIGHTS["indicazioni"]:
                 match_indicazioni[farmaco_id] = True
 
@@ -689,10 +759,20 @@ def _farmaci_lessicali(query: str) -> list[dict[str, Any]]:
         is_pa_exact = bool(raw_tokens) and (
             pa_norm.startswith(query_norm) or _match_exact_words(raw_tokens, pa_tokens)
         )
-        is_pa_prefix = bool(raw_tokens) and _match_prefix_words(raw_tokens, pa_tokens)
+        is_pa_prefix = (
+            bool(raw_tokens)
+            and all(len(t) >= 3 or t.isdigit() for t in raw_tokens)
+            and _match_prefix_words(raw_tokens, pa_tokens)
+        )
 
-        if not (is_nome_prefix or is_nome_mentioned or is_pa_prefix or farmaco_id in candidati):
-            continue
+        # Se la query contiene parole alfabetiche ma questo farmaco ha matchato
+        # solo una cifra isolata (es. "1") senza match su nome/PA/parole, scartalo.
+        ha_match_strutturale = is_nome_prefix or is_nome_mentioned or is_pa_prefix
+        if not ha_match_strutturale:
+            if farmaco_id not in candidati:
+                continue
+            if termini_alfa and farmaco_id not in match_alfa:
+                continue
 
         score = punteggi.get(farmaco_id, 0.0)
         ind_spaced = info["indicazioni_spaced"]
@@ -735,6 +815,7 @@ def _farmaci_lessicali(query: str) -> list[dict[str, Any]]:
             continue
 
         farmaco = info["farmaco"]
+        score = max(0.1, score + farmaci.bonus_formulazione_ricerca(farmaco, query_norm))
         risultati.append(
             {
                 "id": farmaco_id,
@@ -871,13 +952,14 @@ def cerca_farmaci(
 def reset_cache() -> None:
     """Utile nei test quando gli artefatti vengono rigenerati."""
     global _loaded, _chunks, _chunk_by_id, _chunks_per_farmaco_map
-    global _blocchi, _blocchi_per_farmaco, _home_postings, _home_idf, _home_meta
+    global _blocchi, _blocchi_per_farmaco, _home_postings, _home_idf, _home_meta, _vocabolario_suggerimenti
     with _load_lock:
         _loaded = False
         _chunks = []
         _chunk_by_id = {}
         _chunks_per_farmaco_map = {}
         _blocchi = {}
+        _vocabolario_suggerimenti = {}
         _blocchi_per_farmaco = {}
         _home_postings = {}
         _home_idf = {}

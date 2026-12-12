@@ -54,6 +54,7 @@ class SearchResult(BaseModel):
 class SearchResponse(BaseModel):
     query: str
     risultati: list[SearchResult] = Field(default_factory=list)
+    suggerimento: str | None = None
 
 
 class FonteCitata(BaseModel):

@@ -7,7 +7,7 @@ from app.config import MAX_SEARCH_QUERY_CHARS
 from app.observability import log_event
 from app.rate_limit import LIMITS, client_ip, limiter
 from app.schemas import SearchResponse
-from services.retrieval import cerca_farmaci
+from services.retrieval import cerca_farmaci, suggerisci_farmaco
 
 router = APIRouter()
 
@@ -47,4 +47,6 @@ def search(
                     "X-RateLimit-Limit": str(limit.max_requests),
                 },
             )
-    return {"query": q, "risultati": cerca_farmaci(q, semantic=semantic)}
+    risultati = cerca_farmaci(q, semantic=semantic)
+    suggerimento = suggerisci_farmaco(q) if not risultati else None
+    return {"query": q, "risultati": risultati, "suggerimento": suggerimento}

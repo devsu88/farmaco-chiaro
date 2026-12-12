@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react"
 import Link from "next/link"
@@ -42,6 +43,8 @@ import {
   registraVersioneGenerata,
   versioneGiaGenerata,
 } from "@/lib/versioni-generate"
+import { aggiungiRicercaRecente } from "@/lib/ricerche-recenti"
+import { scrollBehaviorPreferito } from "@/lib/motion"
 
 type Vista = "semplice" | "originale"
 
@@ -209,6 +212,45 @@ export default function ClientPage({
   const fonteParamRef = useRef<string | null>(fonteParam)
   const chatDrawerRef = useRef<HTMLDivElement>(null)
   const chatSaltatoAFonteRef = useRef(false)
+  const headerRef = useRef<HTMLElement>(null)
+  const [headerHeight, setHeaderHeight] = useState(152)
+
+  useEffect(() => {
+    const el = headerRef.current
+    if (!el) return
+    const aggiorna = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height)
+      if (h > 0) setHeaderHeight(h)
+    }
+    aggiorna()
+    if (typeof ResizeObserver === "undefined") return
+    const ro = new ResizeObserver(aggiorna)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [loading, farmaco?.id])
+
+  useEffect(() => {
+    if (farmaco?.id && farmaco?.nome) {
+      aggiungiRicercaRecente({ id: farmaco.id, nome: farmaco.nome })
+    }
+  }, [farmaco?.id, farmaco?.nome])
+
+  useEffect(() => {
+    if (!chatOpen || !isDesktop) return
+    const frame = window.requestAnimationFrame(() => {
+      const panel = chatDrawerRef.current
+      if (!panel) return
+      const rect = panel.getBoundingClientRect()
+      const minTop = headerHeight + 12
+      if (rect.top < minTop) {
+        window.scrollBy({
+          top: rect.top - minTop,
+          behavior: scrollBehaviorPreferito(),
+        })
+      }
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [chatOpen, isDesktop, headerHeight])
 
   useEffect(() => {
     fonteParamRef.current = fonteParam
@@ -483,8 +525,14 @@ export default function ClientPage({
         : "hidden lg:block"
 
   return (
-    <div className="min-h-screen bg-[#fbfcfe]">
-      <header className="sticky top-0 z-20 border-b border-gray-200 bg-white">
+    <div
+      className="min-h-screen bg-[#fbfcfe]"
+      style={{ "--fc-header-h": `${headerHeight}px` } as CSSProperties}
+    >
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-20 border-b border-gray-200 bg-white"
+      >
         <div className="mx-auto max-w-6xl px-4 py-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 flex-1 items-start gap-2">
@@ -823,7 +871,7 @@ export default function ClientPage({
             id="pannello-originale"
             role={!isDesktop ? "tabpanel" : undefined}
             aria-labelledby={!isDesktop ? "tab-originale" : undefined}
-            className={`min-w-0 lg:sticky lg:top-36 ${
+            className={`min-w-0 lg:sticky lg:top-[calc(var(--fc-header-h,152px)+12px)] ${
               vista === "originale" ? "block" : "hidden lg:block"
             }`}
           >

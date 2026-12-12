@@ -27,6 +27,7 @@ export interface SearchResult {
 export interface SearchResponse {
   query: string
   risultati: SearchResult[]
+  suggerimento?: string | null
 }
 
 export interface BloccoDocumento {
