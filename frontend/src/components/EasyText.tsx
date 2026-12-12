@@ -6,6 +6,7 @@ interface EasyTextProps {
   glossario: { termine: string; spiegazione: string }[] | null
   domandeFarmacista: string[] | null
   dosaggiPreservati?: boolean
+  /** Campo diagnostico mantenuto solo per retrocompatibilità: non viene mai mostrato in UI (SKILL #10). */
   noteVerifica?: string | null
   errore?: string | null
 }
@@ -16,7 +17,6 @@ export function EasyText({
   glossario,
   domandeFarmacista,
   dosaggiPreservati = true,
-  noteVerifica,
   errore,
 }: EasyTextProps) {
   const haVersione = !errore && !!versioneFacile && versioneFacile.length > 0
@@ -55,8 +55,9 @@ export function EasyText({
             Verifica sempre i dosaggi nel foglio illustrativo originale.
           </p>
           <p className="mt-1 text-sm text-amber-900">
-            {noteVerifica ||
-              "Non è stato possibile verificare automaticamente tutte le dosi in questa sintesi: controlla numeri e intervalli nel tab Originale o con il medico/farmacista."}
+            Non è stato possibile verificare automaticamente tutte le dosi in
+            questa sintesi: controlla numeri e intervalli nel foglio originale o
+            chiedi al medico o al farmacista.
           </p>
         </div>
       )}

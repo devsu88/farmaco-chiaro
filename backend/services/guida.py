@@ -16,7 +16,11 @@ from typing import Any
 
 from app import farmaci
 from services.citazioni import (
+    _frasi_con_offset,
+    _is_bullet,
+    _is_list_lead_in,
     conta_parole_chiave,
+    elenco_prosegue,
     finestra_ancorata,
     finestra_dose,
     finestra_frasi,
@@ -25,6 +29,22 @@ from services.retrieval import blocchi_per_farmaco, cerca
 
 MAX_CARATTERI_SCHERMATA = 550
 MAX_FRASI_SCHERMATA = 3
+MAX_CARATTERI_SICUREZZA = 1400
+MAX_FRASI_SICUREZZA = 12
+SCHERMATE_SICUREZZA = frozenset({"cosa_non_fare", "quando_medico"})
+SOGLIA_ARRICCHIMENTO_NON_FARE = 260
+AVVERTENZE_PAROLE = (
+    "cautela",
+    "non",
+    "alcol",
+    "fegato",
+    "reni",
+    "medico",
+    "farmacista",
+    "informi",
+    "avvertenze",
+    "precauzioni",
+)
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 
 # Parole che indicano davvero il contenuto cercato. Servono sia a scegliere il
@@ -226,18 +246,29 @@ def _inizio_pulito(testo: str) -> bool:
 def _punteggio_blocco(blocco: dict[str, Any], schermata: dict[str, Any]) -> int:
     sezione = (blocco.get("sezione") or "").lower()
     paragrafo = (blocco.get("paragrafo") or "").lower()
+    sub_key = (blocco.get("sottosezione_key") or "").lower()
+    testo_grezzo = blocco.get("testo") or ""
+    # Il riquadro standard di segnalazione AIFA resta solo fallback di ultima risorsa
+    # per "Quando chiamare il medico": privilegiamo sempre i sintomi gravi reali.
+    if schermata["id"] == "quando_medico" and sub_key == "segnalazione":
+        return 1
     punteggio = 0
     if any(chiave in sezione for chiave in schermata["sezione"]):
         punteggio += 5
     if any(chiave in paragrafo for chiave in schermata["paragrafo"]):
         punteggio += 4
+        if len(paragrafo.strip()) <= 50:
+            punteggio += 2
     # Il contenuto conta più del titolo: nei PDF AIFA capita che le sezioni
     # siano accorpate o etichettate male.
     if conta_parole_chiave(
-        f"{sezione} {paragrafo} {blocco.get('testo', '')}",
+        f"{sezione} {paragrafo} {testo_grezzo}",
         schermata["contenuto"],
     ):
         punteggio += 3
+    testo_stripped = testo_grezzo.lstrip()
+    if testo_stripped and testo_stripped[0].islower():
+        punteggio -= 3
     return punteggio
 
 
@@ -252,61 +283,169 @@ def _candidati(
     ]
 
 
-def _prima_frase(testo: str, limite: int = 150) -> str:
-    frase = SENTENCE_SPLIT_RE.split(testo.strip(), maxsplit=1)[0]
-    if len(frase) > limite:
-        frase = frase[: limite - 1].rstrip() + "…"
-    return frase
+def _pulisci_voce_elenco(voce: str) -> str:
+    pulita = re.sub(r"\s+", " ", voce.strip())
+    pulita = re.sub(r"^[-•−]\s*", "", pulita)
+    return pulita.rstrip(":;., ").strip()
 
 
-def _frase_riepilogo(testo: str, parole_chiave: tuple[str, ...]) -> str:
-    """Sceglie la frase più rappresentativa, non solo la prima."""
-    frasi = [frase.strip() for frase in SENTENCE_SPLIT_RE.split(testo) if frase.strip()]
-    if not frasi:
+def _frase_riepilogo(
+    testi: list[str] | str,
+    parole_chiave: tuple[str, ...],
+    limite: int = 280,
+) -> str:
+    """Costruisce una voce di riepilogo completa, senza troncamenti ':' o '…'."""
+    testo = testi[0] if isinstance(testi, list) and testi else str(testi or "")
+    testo = testo.strip()
+    if not testo:
         return ""
-    if not parole_chiave:
-        return _prima_frase(frasi[0])
-    migliore = max(
-        frasi,
-        key=lambda frase: conta_parole_chiave(frase, parole_chiave),
-    )
-    return _prima_frase(migliore)
+
+    frasi = [frase for _, _, frase in _frasi_con_offset(testo)]
+    if not frasi:
+        pulita = re.sub(r"\s+", " ", testo).rstrip(":;., ")
+        return f"{pulita}." if pulita else ""
+
+    if parole_chiave:
+        migliore_idx = max(
+            range(len(frasi)),
+            key=lambda idx: (
+                conta_parole_chiave(frasi[idx], parole_chiave),
+                not _is_bullet(frasi[idx]),
+                -idx,
+            ),
+        )
+    else:
+        migliore_idx = 0
+
+    if (
+        _is_bullet(frasi[migliore_idx])
+        and migliore_idx > 0
+        and _is_list_lead_in(frasi[migliore_idx - 1])
+    ):
+        migliore_idx -= 1
+
+    prima = re.sub(r"\s+", " ", frasi[migliore_idx]).strip()
+
+    # Caso 1: frase introduttiva con ':' seguita da voci puntate -> includi voci complete.
+    if _is_list_lead_in(prima):
+        voci: list[str] = []
+        idx = migliore_idx + 1
+        while idx < len(frasi):
+            candidata = frasi[idx]
+            if _is_bullet(candidata) or not voci:
+                if (
+                    _is_list_lead_in(candidata)
+                    and idx + 1 < len(frasi)
+                    and _is_bullet(frasi[idx + 1])
+                ):
+                    prefisso = _pulisci_voce_elenco(candidata)
+                    sottovoci: list[str] = []
+                    idx += 1
+                    while (
+                        idx < len(frasi)
+                        and _is_bullet(frasi[idx])
+                        and not _is_list_lead_in(frasi[idx])
+                    ):
+                        sottovoci.append(_pulisci_voce_elenco(frasi[idx]))
+                        idx += 1
+                    if sottovoci:
+                        voci.append(f"{prefisso} ({', '.join(sottovoci[:4])})")
+                    continue
+                voci.append(_pulisci_voce_elenco(candidata))
+                idx += 1
+                if not _is_bullet(candidata):
+                    break
+            else:
+                break
+
+        if voci:
+            corrente = f"{prima} {voci[0]}"
+            incluse = 1
+            for voce in voci[1:]:
+                if len(corrente) + len(voce) + 2 > limite:
+                    break
+                corrente = f"{corrente}; {voce}"
+                incluse += 1
+            if incluse < len(voci):
+                return f"{corrente} (altri punti nel passo completo)."
+            return f"{corrente}."
+
+    # Caso 2: elenco puntato senza lead-in (es. Non usi / Non prenda).
+    if _is_bullet(prima):
+        voci_elenco = [
+            _pulisci_voce_elenco(f)
+            for f in frasi[migliore_idx:]
+            if _is_bullet(f) and not _is_list_lead_in(f)
+        ]
+        if voci_elenco:
+            prima_voce = voci_elenco[0]
+            if prima_voce:
+                prima_voce = prima_voce[0].upper() + prima_voce[1:]
+            corrente = prima_voce
+            incluse = 1
+            for voce in voci_elenco[1:]:
+                if len(corrente) + len(voce) + 2 > limite:
+                    break
+                corrente = f"{corrente}; {voce}"
+                incluse += 1
+            if incluse < len(voci_elenco) or (isinstance(testi, list) and len(testi) > 1):
+                return f"{corrente} (altre indicazioni nel passo completo)."
+            return f"{corrente}."
+
+    # Caso 3: frase autonoma (mai troncare a metà parola con '…' o lasciare ':' / ';').
+    pulita = prima.rstrip(":; ")
+    if not pulita:
+        return ""
+    if pulita[-1] not in ".!?":
+        pulita += "."
+    return pulita
 
 
 def _costruisci_schermata(
     schermata: dict[str, Any],
     blocco: dict[str, Any],
 ) -> dict[str, Any]:
+    di_sicurezza = schermata["id"] in SCHERMATE_SICUREZZA
+    max_caratteri = MAX_CARATTERI_SICUREZZA if di_sicurezza else MAX_CARATTERI_SCHERMATA
+    max_frasi = MAX_FRASI_SICUREZZA if di_sicurezza else MAX_FRASI_SCHERMATA
+
     if schermata.get("finestra") == "dose":
         testo = finestra_dose(
             blocco["testo"],
-            max_frasi=MAX_FRASI_SCHERMATA,
-            max_caratteri=MAX_CARATTERI_SCHERMATA,
+            max_frasi=max_frasi,
+            max_caratteri=max_caratteri,
         ) or finestra_frasi(
             blocco["testo"],
             parole_chiave=schermata["parole"],
-            max_frasi=MAX_FRASI_SCHERMATA,
-            max_caratteri=MAX_CARATTERI_SCHERMATA,
+            max_frasi=max_frasi,
+            max_caratteri=max_caratteri,
+            preserva_elenchi=True,
         )
     elif schermata.get("finestra") == "indicazione":
         testo = finestra_ancorata(
             blocco["testo"],
             schermata["richiede"],
-            max_frasi=MAX_FRASI_SCHERMATA,
-            max_caratteri=MAX_CARATTERI_SCHERMATA,
+            max_frasi=max_frasi,
+            max_caratteri=max_caratteri,
+            preserva_elenchi=True,
         ) or finestra_frasi(
             blocco["testo"],
             parole_chiave=schermata["parole"],
-            max_frasi=MAX_FRASI_SCHERMATA,
-            max_caratteri=MAX_CARATTERI_SCHERMATA,
+            max_frasi=max_frasi,
+            max_caratteri=max_caratteri,
+            preserva_elenchi=True,
         )
     else:
         testo = finestra_frasi(
             blocco["testo"],
             parole_chiave=schermata["parole"],
-            max_frasi=MAX_FRASI_SCHERMATA,
-            max_caratteri=MAX_CARATTERI_SCHERMATA,
+            max_frasi=max_frasi,
+            max_caratteri=max_caratteri,
+            preserva_elenchi=True,
+            includi_sorelle=di_sicurezza,
         )
+
+    troncato = di_sicurezza and elenco_prosegue(blocco["testo"], testo)
     fonte = {
         "blocco_id": blocco["blocco_id"],
         "documento": blocco["documento"],
@@ -322,6 +461,7 @@ def _costruisci_schermata(
         "descrizione": schermata["descrizione"],
         "testi": [testo],
         "fonti": [fonte],
+        "troncato": troncato,
     }
 
 
@@ -353,6 +493,7 @@ def _scegli_semantica(
         parole = conta_parole_chiave(testo, specifica["richiede"])
         testo_nuovo = testo not in testi_usati
         blocco_nuovo = blocco["blocco_id"] not in usati
+        completo = not testo.rstrip().endswith(":")
         proposte.append(
             (
                 parole > 0,
@@ -364,6 +505,7 @@ def _scegli_semantica(
                 len(blocco["testo"]),
                 proposta,
                 testo_nuovo,
+                completo,
             )
         )
 
@@ -376,7 +518,11 @@ def _scegli_semantica(
     con_testo_nuovo = [p for p in valide if p[8]]
     pool_testo = con_testo_nuovo or valide
 
-    # 2. Preferiamo un blocco distinto (`blocco_id not in usati`), ammettendo
+    # 2. Privilegiamo estratti completi (che non terminano con ':' orfano) se presenti.
+    completi = [p for p in pool_testo if p[9]]
+    pool_testo = completi or pool_testo
+
+    # 3. Preferiamo un blocco distinto (`blocco_id not in usati`), ammettendo
     #    il riuso di un blocco accorpato (es. PDF AIFA con più sezioni fuse in
     #    un unico blocco) solo se estrae un passaggio nettamente più pertinente
     #    (>= +2 parole richieste oppure titolo strutturale nettamente superiore).
@@ -398,6 +544,59 @@ def _scegli_semantica(
     return migliore_globale[7] if riuso_molto_migliore else migliore_nuova[7]
 
 
+def _arricchisci_cosa_non_fare(
+    scelta: dict[str, Any],
+    blocchi: list[dict[str, Any]],
+    usati: set[str],
+) -> None:
+    """Se 'Cosa non fare' contiene solo un punto breve (es. sola allergia),
+    aggiunge un passaggio citato dalle Avvertenze e precauzioni principali."""
+    if scelta.get("id") != "cosa_non_fare":
+        return
+    testo_corrente = scelta["testi"][0] if scelta.get("testi") else ""
+    if len(testo_corrente) >= SOGLIA_ARRICCHIMENTO_NON_FARE:
+        return
+
+    budget = MAX_CARATTERI_SICUREZZA - len(testo_corrente) - 2
+    if budget < 200:
+        return
+
+    for blocco in blocchi:
+        blocco_id = blocco.get("blocco_id")
+        if not blocco_id or blocco_id in usati:
+            continue
+        sub_key = (blocco.get("sottosezione_key") or "").lower()
+        paragrafo = (blocco.get("paragrafo") or "").lower()
+        if sub_key != "avvertenze" and "avvertenze" not in paragrafo:
+            continue
+        estratto = finestra_frasi(
+            blocco["testo"],
+            parole_chiave=AVVERTENZE_PAROLE,
+            max_frasi=8,
+            max_caratteri=min(850, budget),
+            preserva_elenchi=True,
+            includi_sorelle=True,
+        )
+        if not estratto or estratto.rstrip().endswith(":") or estratto in scelta["testi"]:
+            continue
+        scelta["testi"].append(estratto)
+        scelta["fonti"].append(
+            {
+                "blocco_id": blocco_id,
+                "documento": blocco["documento"],
+                "sezione": blocco["sezione"],
+                "paragrafo": blocco["paragrafo"],
+                "testo_evidenziato": estratto,
+                "verificata": True,
+            }
+        )
+        scelta["troncato"] = bool(scelta.get("troncato")) or elenco_prosegue(
+            blocco["testo"], estratto
+        )
+        usati.add(blocco_id)
+        return
+
+
 def guida(farmaco_id: str) -> dict[str, Any]:
     """Restituisce il percorso guidato in quattro schermate."""
     farmaco = farmaci.require(farmaco_id)
@@ -414,6 +613,7 @@ def guida(farmaco_id: str) -> dict[str, Any]:
             continue
         usati.add(scelta["fonti"][0]["blocco_id"])
         testi_usati.add(scelta["testi"][0])
+        _arricchisci_cosa_non_fare(scelta, blocchi, usati)
         schermate.append(scelta)
 
     if not schermate:
@@ -428,7 +628,7 @@ def guida(farmaco_id: str) -> dict[str, Any]:
         "schermate": schermate,
         "riepilogo": [
             _frase_riepilogo(
-                schermata["testi"][0],
+                schermata["testi"],
                 per_id[schermata["id"]]["parole"],
             )
             for schermata in schermate

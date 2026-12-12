@@ -182,3 +182,66 @@ def test_valida_fonte_preserva_casing_originale():
     )
     assert fonte is not None
     assert fonte["testo_evidenziato"] == "TACHIPIRINA è 1000 mg"
+
+
+def test_finestra_frasi_include_elenco_dopo_due_punti_di_emergenza():
+    blocco = (
+        "Come tutti i medicinali, questo medicinale può causare effetti indesiderati.\n\n"
+        "Se manifesta i seguenti effetti indesiderati INTERROMPA il trattamento e contatti immediatamente il medico:\n\n"
+        "- reazioni allergiche con:\n\n"
+        "- orticaria\n\n"
+        "- gonfiore della gola (edema della laringe)\n\n"
+        "- grave reazione allergica (shock anafilattico).\n\n"
+        "Inoltre potrebbero manifestarsi disturbi lievi allo stomaco."
+    )
+    estratto = finestra_frasi(
+        blocco,
+        parole_chiave=("interrompa", "immediatamente", "medico"),
+        max_frasi=4,
+        max_caratteri=900,
+        preserva_elenchi=True,
+    )
+    assert not estratto.rstrip().endswith(":")
+    assert "edema della laringe" in estratto
+    assert "shock anafilattico" in estratto
+    assert estratto in blocco
+
+
+def test_finestra_frasi_elimina_lead_in_orfano_in_coda():
+    blocco = (
+        "Smetta di usare il medicinale e contatti immediatamente il medico se compaiono gravi reazioni cutanee.\n\n"
+        "Si rivolga al medico o al farmacista prima di prendere il medicinale:\n\n"
+        "- se ha una malattia molto lunga " + ("con dettagli estesi " * 30) + "."
+    )
+    estratto = finestra_frasi(
+        blocco,
+        parole_chiave=("medico", "immediatamente", "farmacista"),
+        max_frasi=3,
+        max_caratteri=260,
+        preserva_elenchi=True,
+    )
+    assert not estratto.rstrip().endswith(":")
+    assert "reazioni cutanee" in estratto
+    assert estratto in blocco
+
+
+def test_finestra_frasi_include_tutte_le_voci_di_un_elenco_controindicazioni():
+    blocco = (
+        "- se è allergico al principio attivo;\n\n"
+        "- se soffre di ulcera allo stomaco;\n\n"
+        "- se ha una grave insufficienza epatica;\n\n"
+        "- se è negli ultimi 3 mesi di gravidanza."
+    )
+    estratto = finestra_frasi(
+        blocco,
+        parole_chiave=("allergico",),
+        max_frasi=6,
+        max_caratteri=900,
+        preserva_elenchi=True,
+        includi_sorelle=True,
+    )
+    assert "ulcera allo stomaco" in estratto
+    assert "insufficienza epatica" in estratto
+    assert "gravidanza" in estratto
+    assert not estratto.rstrip().endswith(";")
+    assert estratto in blocco

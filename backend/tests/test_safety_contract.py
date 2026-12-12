@@ -58,6 +58,9 @@ def test_simplify_prompt_keeps_doses_and_limits():
         'Non definire mai un farmaco "sicuro"',
         "112/118",
         "<testo_da_semplificare>",
+        "del \"tu\"",
+        "forma farmaceutica",
+        "clearance della creatinina",
     ):
         assert clause in ETR_SYSTEM_PROMPT, clause
     assert (ETR_MAX_FRASI, ETR_MAX_GLOSSARIO, ETR_MAX_DOMANDE) == (7, 3, 3)

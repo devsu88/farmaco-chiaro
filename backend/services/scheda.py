@@ -15,11 +15,11 @@ DISCLAIMER = (
 )
 
 
-def _primo_testo(schermata: dict[str, Any] | None) -> str:
+def _testi_schermata(schermata: dict[str, Any] | None) -> str:
     if not schermata:
         return ""
-    testi = schermata.get("testi") or []
-    return str(testi[0]) if testi else ""
+    testi = [str(t).strip() for t in (schermata.get("testi") or []) if str(t).strip()]
+    return "\n\n".join(testi)
 
 
 def _dedupe_fonti(fonti: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -51,11 +51,16 @@ def scheda(farmaco_id: str) -> dict[str, Any]:
     per_id = {schermata["id"]: schermata for schermata in percorso["schermate"]}
 
     sezioni = {
-        "a_cosa_serve": _primo_testo(per_id.get("a_cosa_serve")),
-        "come_si_prende": _primo_testo(per_id.get("come_si_prende")),
-        "cosa_non_fare": _primo_testo(per_id.get("cosa_non_fare")),
-        "quando_medico": _primo_testo(per_id.get("quando_medico")),
+        "a_cosa_serve": _testi_schermata(per_id.get("a_cosa_serve")),
+        "come_si_prende": _testi_schermata(per_id.get("come_si_prende")),
+        "cosa_non_fare": _testi_schermata(per_id.get("cosa_non_fare")),
+        "quando_medico": _testi_schermata(per_id.get("quando_medico")),
     }
+    sezioni_parziali = [
+        schermata_id
+        for schermata_id in ("cosa_non_fare", "quando_medico")
+        if per_id.get(schermata_id, {}).get("troncato")
+    ]
 
     fonti_grezze = [
         fonte
@@ -73,6 +78,7 @@ def scheda(farmaco_id: str) -> dict[str, Any]:
         **sezioni,
         "dose_dimenticata": dimenticanza["risposta"],
         "dose_dimenticata_trovata": dimenticanza["trovato"],
+        "sezioni_parziali": sezioni_parziali,
         "fonti": fonti,
         "disclaimer": DISCLAIMER,
     }

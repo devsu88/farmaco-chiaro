@@ -281,11 +281,23 @@ export function ShareCard({
           icona="🚫"
           testo={scheda.cosa_non_fare}
         />
+        {scheda.sezioni_parziali?.includes("cosa_non_fare") && (
+          <p className="-mt-2 px-1 text-sm text-amber-900">
+            Il foglio illustrativo riporta altre controindicazioni o avvertenze:
+            consulta il foglio originale completo per l&apos;elenco integrale.
+          </p>
+        )}
         <Sezione
           titolo="Quando chiamare il medico"
           icona="📞"
           testo={scheda.quando_medico}
         />
+        {scheda.sezioni_parziali?.includes("quando_medico") && (
+          <p className="-mt-2 px-1 text-sm text-amber-900">
+            Il foglio illustrativo riporta altri segnali o effetti indesiderati:
+            consulta il foglio originale completo per l&apos;elenco integrale.
+          </p>
+        )}
         <Sezione
           titolo={
             scheda.dose_dimenticata_trovata

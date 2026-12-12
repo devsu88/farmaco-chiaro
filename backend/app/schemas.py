@@ -174,6 +174,7 @@ class SchermataGuida(BaseModel):
     descrizione: str
     testi: list[str] = Field(default_factory=list)
     fonti: list[FonteCitata] = Field(default_factory=list)
+    troncato: bool = False
 
 
 class GuidaResponse(BaseModel):
@@ -225,6 +226,7 @@ class SchedaResponse(BaseModel):
     quando_medico: str
     dose_dimenticata: str
     dose_dimenticata_trovata: bool = True
+    sezioni_parziali: list[str] = Field(default_factory=list)
     fonti: list[FonteCitata] = Field(default_factory=list)
     disclaimer: str
 

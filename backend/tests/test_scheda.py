@@ -77,3 +77,13 @@ def test_scheda_deduplica_fonti_e_gestisce_testi_vuoti(monkeypatch):
     assert risultato["a_cosa_serve"] == ""
     assert risultato["come_si_prende"] == "1 compressa"
     assert len(risultato["fonti"]) == 1
+
+
+def test_scheda_tachipirina_500_non_tronca_avvertenze_e_sintomi():
+    risultato = scheda("012745_03")
+    assert not risultato["cosa_non_fare"].rstrip().endswith(":")
+    assert not risultato["quando_medico"].rstrip().endswith(":")
+    assert "allergico" in risultato["cosa_non_fare"].lower()
+    assert "alcol" in risultato["cosa_non_fare"].lower() or "cautela" in risultato["cosa_non_fare"].lower()
+    assert "angioedema" in risultato["quando_medico"].lower()
+    assert "shock anafilattico" in risultato["quando_medico"].lower()

@@ -29,17 +29,29 @@ def _bigrammi(testo: str) -> set[tuple[str, str]]:
     return set(zip(parole, parole[1:], strict=False))
 
 
+BULLET_RE = re.compile(r"^[-•−]\s+")
+
+
+def _is_bullet(frase: str) -> bool:
+    return bool(BULLET_RE.match(frase.lstrip()))
+
+
+def _is_list_lead_in(frase: str) -> bool:
+    return frase.rstrip().endswith(":")
+
+
 def _frasi_con_offset(testo: str) -> list[tuple[int, int, str]]:
     """Divide in frasi/voci mantenendo gli offset esatti nel testo originale.
 
     Non spezza a ogni newline: le righe dei PDF sono spesso andate a capo a
-    metà frase. Spezza su punteggiatura e sull'inizio di una nuova voce "- ".
+    metà frase. Spezza su punteggiatura e sull'inizio di una nuova voce puntata.
     """
-    parti = re.split(r"(?<=[.!?])\s+|\n(?=\s*-\s*)", testo)
+    parti = re.split(r"(?<=[.!?])\s+|\n(?=\s*[-•−]\s*)", testo)
     frasi: list[tuple[int, int, str]] = []
     cursore = 0
     for parte in parti:
-        if not parte.strip():
+        stripped = parte.strip()
+        if not stripped:
             continue
         inizio = testo.find(parte, cursore)
         if inizio == -1:
@@ -48,9 +60,95 @@ def _frasi_con_offset(testo: str) -> list[tuple[int, int, str]]:
             continue
         fine = inizio + len(parte)
         cursore = fine
-        if len(parte.strip()) >= 8:
-            frasi.append((inizio, fine, parte.strip()))
+        if len(stripped) >= 8 or (_is_bullet(stripped) and len(stripped) >= 3):
+            frasi.append((inizio, fine, stripped))
     return frasi
+
+
+def _estendi_elenco_sicuro(
+    testo: str,
+    frasi: list[tuple[int, int, str]],
+    start_idx: int,
+    end_idx: int,
+    max_caratteri: int,
+    includi_sorelle: bool = False,
+) -> tuple[int, int]:
+    """Espande una finestra perché non lasci mai un lead-in ':' orfano o un elenco spezzato."""
+    if start_idx >= end_idx or not frasi:
+        return start_idx, end_idx
+
+    # 1. Se partiamo da una voce puntata, risali alle voci sorelle precedenti (se richiesto)
+    #    e includi l'eventuale frase introduttiva (':') subito prima dell'elenco.
+    if _is_bullet(frasi[start_idx][2]):
+        if includi_sorelle:
+            while start_idx > 0 and _is_bullet(frasi[start_idx - 1][2]):
+                if frasi[end_idx - 1][1] - frasi[start_idx - 1][0] > max_caratteri:
+                    break
+                start_idx -= 1
+        if start_idx > 0 and _is_list_lead_in(frasi[start_idx - 1][2]):
+            if frasi[end_idx - 1][1] - frasi[start_idx - 1][0] <= max_caratteri:
+                start_idx -= 1
+
+    # 2. Espandi in avanti se l'ultima frase è un lead-in ':' oppure una voce puntata
+    #    che continua con frasi dello stesso punto o voci sorelle dell'elenco.
+    ha_lead_in = any(_is_list_lead_in(frasi[i][2]) for i in range(start_idx, end_idx))
+    in_elenco = any(_is_bullet(frasi[i][2]) for i in range(start_idx, end_idx))
+
+    while end_idx < len(frasi):
+        ultima = frasi[end_idx - 1][2].rstrip()
+        prossima = frasi[end_idx][2]
+        sep = testo[frasi[end_idx - 1][1] : frasi[end_idx][0]]
+        lunghezza_nuova = frasi[end_idx][1] - frasi[start_idx][0]
+
+        if _is_list_lead_in(ultima):
+            limite_lead = max(max_caratteri, 1400) if end_idx - start_idx == 1 else max_caratteri
+            if lunghezza_nuova <= limite_lead:
+                end_idx += 1
+                ha_lead_in = True
+                if _is_bullet(prossima):
+                    in_elenco = True
+                continue
+            break
+
+        if in_elenco and _is_bullet(prossima):
+            deve_includere = includi_sorelle or ha_lead_in or ultima.endswith(";")
+            if deve_includere and lunghezza_nuova <= max_caratteri:
+                end_idx += 1
+                if _is_list_lead_in(prossima):
+                    ha_lead_in = True
+                continue
+            break
+
+        # Frase di continuazione sullo stesso paragrafo di una voce puntata (senza doppio a-capo).
+        if in_elenco and "\n\n" not in sep and not _is_list_lead_in(prossima):
+            if lunghezza_nuova <= max_caratteri:
+                end_idx += 1
+                continue
+            break
+
+        break
+
+    # 3. Mai terminare con un lead-in ':' orfano quando esistono già frasi complete prima.
+    while end_idx - start_idx > 1 and _is_list_lead_in(frasi[end_idx - 1][2]):
+        end_idx -= 1
+
+    return start_idx, end_idx
+
+
+def elenco_prosegue(testo_blocco: str, estratto: str) -> bool:
+    """True se nel blocco originale l'estratto è seguito da altre voci dello stesso elenco."""
+    estratto_pulito = (estratto or "").strip()
+    if not estratto_pulito:
+        return False
+    pos = testo_blocco.find(estratto_pulito)
+    if pos == -1:
+        return False
+    resto = testo_blocco[pos + len(estratto_pulito) :].lstrip()
+    if not resto:
+        return False
+    if estratto_pulito.endswith((";", ":")):
+        return True
+    return _is_bullet(estratto_pulito.splitlines()[-1]) and _is_bullet(resto)
 
 
 def affina_span(
@@ -126,18 +224,24 @@ def finestra_ancorata(
     ancore: tuple[str, ...] | list[str],
     max_frasi: int = 3,
     max_caratteri: int = 550,
+    preserva_elenchi: bool = True,
 ) -> str:
     """Prima finestra che contiene davvero un'indicazione, non solo il titolo."""
     frasi = _frasi_con_offset(testo)
     for indice, (inizio, _, frase) in enumerate(frasi):
         if not conta_parole_chiave(frase, ancore):
             continue
-        fine = frasi[indice][1]
-        for _, f_fine, _ in frasi[indice + 1 : indice + max_frasi]:
+        end_idx = indice + 1
+        for offset, (_, f_fine, _) in enumerate(frasi[indice + 1 : indice + max_frasi], start=1):
             if f_fine - inizio > max_caratteri:
                 break
-            fine = f_fine
-        return testo[inizio:fine].strip()
+            end_idx = indice + 1 + offset
+        start_idx = indice
+        if preserva_elenchi:
+            start_idx, end_idx = _estendi_elenco_sicuro(
+                testo, frasi, start_idx, end_idx, max_caratteri=max_caratteri
+            )
+        return testo[frasi[start_idx][0] : frasi[end_idx - 1][1]].strip()
     return ""
 
 
@@ -232,13 +336,17 @@ def finestra_frasi(
     parole_chiave: tuple[str, ...] | list[str] = (),
     max_frasi: int = 4,
     max_caratteri: int = 700,
+    preserva_elenchi: bool = False,
+    includi_sorelle: bool = False,
 ) -> str:
     """Sceglie una finestra contigua di frasi, adatta alla lettura guidata.
 
     La finestra resta una sottostringa esatta del blocco, così può essere
     evidenziata nel foglio originale senza ricostruire il testo. Con
     ``parole_chiave`` privilegia le frasi che contengono i termini richiesti;
-    senza parole chiave restituisce la prima finestra breve.
+    senza parole chiave restituisce la prima finestra breve. Con
+    ``preserva_elenchi=True`` garantisce che un lead-in ``:`` non venga mai
+    separato dall'elenco puntato che introduce.
     """
     frasi = _frasi_con_offset(testo)
     if not frasi:
@@ -251,22 +359,30 @@ def finestra_frasi(
     # finestra di più frasi che resta nel limite.
     if not parole:
         inizio = frasi[0][0]
-        fine = frasi[0][1]
-        for _, f_fine, _ in frasi[1:max_frasi]:
+        end_idx = 1
+        for offset, (_, f_fine, _) in enumerate(frasi[1:max_frasi], start=1):
             if f_fine - inizio > max_caratteri:
                 break
-            fine = f_fine
-        return testo[inizio:fine].strip()
+            end_idx = 1 + offset
+        start_idx = 0
+        if preserva_elenchi:
+            start_idx, end_idx = _estendi_elenco_sicuro(
+                testo,
+                frasi,
+                start_idx,
+                end_idx,
+                max_caratteri=max_caratteri,
+                includi_sorelle=includi_sorelle,
+            )
+        return testo[frasi[start_idx][0] : frasi[end_idx - 1][1]].strip()
 
-    # Precalcola per ogni frase il bitmask/set delle parole chiave presenti una
-    # sola volta: valutare tutte le finestre contigue [i..j] diventa O(N*max_frasi)
-    # senza rieseguire regex sui testi concatenati.
+    # Precalcola per ogni frase il set delle parole chiave presenti una sola volta.
     hit_per_frase = [
         {parola for parola in parole if _parola_presente(frase.lower(), parola)}
         for _, _, frase in frasi
     ]
 
-    migliore_testo = ""
+    migliore_range: tuple[int, int] | None = None
     migliore_punteggio = -1
     for inizio_indice in range(len(frasi)):
         inizio = frasi[inizio_indice][0]
@@ -282,9 +398,32 @@ def finestra_frasi(
             punteggio = len(trovate)
             if punteggio > migliore_punteggio:
                 migliore_punteggio = punteggio
-                migliore_testo = testo[inizio:fine].strip()
+                migliore_range = (inizio_indice, fine_indice)
 
-    return migliore_testo or testo[:max_caratteri].strip()
+    if migliore_range is None:
+        return testo[:max_caratteri].strip()
+
+    start_idx, end_idx = migliore_range
+    if preserva_elenchi:
+        # Scarta eventuali frasi di premessa generica senza parole chiave
+        # (es. "Come tutti i medicinali...") prima di espandere l'elenco.
+        while (
+            start_idx < end_idx - 1
+            and not hit_per_frase[start_idx]
+            and not _is_list_lead_in(frasi[start_idx][2])
+            and not _is_bullet(frasi[start_idx][2])
+        ):
+            start_idx += 1
+        start_idx, end_idx = _estendi_elenco_sicuro(
+            testo,
+            frasi,
+            start_idx,
+            end_idx,
+            max_caratteri=max_caratteri,
+            includi_sorelle=includi_sorelle,
+        )
+
+    return testo[frasi[start_idx][0] : frasi[end_idx - 1][1]].strip() or testo[:max_caratteri].strip()
 
 
 def estrai_estratto(testo: str, query: str, max_caratteri: int = 1800) -> str:

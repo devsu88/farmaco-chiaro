@@ -86,7 +86,8 @@ def test_riepilogo_contiene_la_dose_principale():
 def test_le_schermate_restano_brevi(farmaco_id):
     risultato = guida(farmaco_id)
     for schermata in risultato["schermate"]:
-        assert len(" ".join(schermata["testi"])) <= 550, (farmaco_id, schermata["id"])
+        limite = 1400 if schermata["id"] in {"cosa_non_fare", "quando_medico"} else 550
+        assert len("\n\n".join(schermata["testi"])) <= limite, (farmaco_id, schermata["id"])
 
 
 def test_plasil_indicazione_principale():
@@ -149,3 +150,42 @@ def test_guida_non_duplica_blocco_id_tra_schermate(farmaco_id):
     risultato = guida(farmaco_id)
     blocco_ids = [s["fonti"][0]["blocco_id"] for s in risultato["schermate"]]
     assert len(blocco_ids) == len(set(blocco_ids))
+
+
+@pytest.mark.parametrize("farmaco_id", [*FARMACI, "012745_03"])
+def test_guida_non_tronca_elenchi_su_due_punti_o_ellissi(farmaco_id):
+    risultato = guida(farmaco_id)
+    for schermata in risultato["schermate"]:
+        for testo in schermata["testi"]:
+            assert not testo.rstrip().endswith(":"), (farmaco_id, schermata["id"], testo)
+    for voce in risultato["riepilogo"]:
+        assert not voce.rstrip().endswith(":"), (farmaco_id, voce)
+        assert not voce.rstrip().endswith("…"), (farmaco_id, voce)
+        assert not voce.rstrip().endswith("..."), (farmaco_id, voce)
+
+
+def test_tachipirina_500_guida_include_sintomi_emergenza_e_avvertenze_chiave():
+    risultato = guida("012745_03")
+    per_id = {s["id"]: "\n\n".join(s["testi"]) for s in risultato["schermate"]}
+
+    # Passo "Quando chiamare il medico": deve contenere i sintomi allergici gravi dopo i due punti.
+    quando = per_id["quando_medico"].lower()
+    assert "orticaria" in quando
+    assert "edema della laringe" in quando
+    assert "angioedema" in quando
+    assert "shock anafilattico" in quando
+
+    # Passo "Cosa non fare": su Tachipirina 500 non deve limitarsi alla sola allergia.
+    non_fare = per_id["cosa_non_fare"].lower()
+    assert "allergico" in non_fare
+    assert "alcol" in non_fare or "cautela" in non_fare
+
+
+def test_moment_e_aspirina_cosa_non_fare_includono_tutte_le_controindicazioni_chiave():
+    moment = {s["id"]: "\n\n".join(s["testi"]).lower() for s in guida("025669_01")["schermate"]}
+    assert "12 anni" in moment["cosa_non_fare"]
+    assert "gravidanza" in moment["cosa_non_fare"]
+
+    aspirina = {s["id"]: "\n\n".join(s["testi"]).lower() for s in guida("004763_01")["schermate"]}
+    assert "ulcera" in aspirina["cosa_non_fare"]
+    assert "sanguinamento" in aspirina["cosa_non_fare"]

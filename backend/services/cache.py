@@ -27,7 +27,7 @@ CACHE_ROOT = Path(os.getenv("CACHE_DIR", str(DATA_DIR / "cache")))
 SIMPLIFY_DIR = CACHE_ROOT / "simplify"
 TTS_DIR = CACHE_ROOT / "tts"
 
-SIMPLIFY_PROMPT_VERSION = "etr-v3-safety"
+SIMPLIFY_PROMPT_VERSION = "etr-v4-safety"
 
 
 def _hash(*parts: str) -> str:
@@ -88,12 +88,16 @@ def _atomic_write(path: Path, data: bytes) -> None:
                 pass
 
 
-def chiave_semplificazione(testo: str, modello: str) -> str:
+def chiave_semplificazione(testo: str, modello: str, contesto: str = "") -> str:
+    if contesto:
+        return _hash(SIMPLIFY_PROMPT_VERSION, modello, contesto, testo)
     return _hash(SIMPLIFY_PROMPT_VERSION, modello, testo)
 
 
-def leggi_semplificazione(testo: str, modello: str) -> dict | None:
-    path = SIMPLIFY_DIR / f"{chiave_semplificazione(testo, modello)}.json"
+def leggi_semplificazione(
+    testo: str, modello: str, contesto: str = ""
+) -> dict | None:
+    path = SIMPLIFY_DIR / f"{chiave_semplificazione(testo, modello, contesto)}.json"
     if not path.exists():
         return None
     try:
@@ -104,8 +108,10 @@ def leggi_semplificazione(testo: str, modello: str) -> dict | None:
         return None
 
 
-def scrivi_semplificazione(testo: str, modello: str, risultato: dict) -> None:
-    chiave = chiave_semplificazione(testo, modello)
+def scrivi_semplificazione(
+    testo: str, modello: str, risultato: dict, contesto: str = ""
+) -> None:
+    chiave = chiave_semplificazione(testo, modello, contesto)
     payload = {
         "versione": 1,
         "prompt_version": SIMPLIFY_PROMPT_VERSION,

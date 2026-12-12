@@ -682,7 +682,6 @@ export default function ClientPage({
                     dosaggiPreservati={
                       versioneFacile.entita_verificate?.dosaggi_preservati
                     }
-                    noteVerifica={versioneFacile.entita_verificate?.note}
                     errore={versioneFacile.errore}
                   />
 

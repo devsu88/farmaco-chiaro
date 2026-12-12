@@ -47,22 +47,24 @@ describe("HighlightSpan", () => {
 })
 
 describe("EasyText", () => {
-  it("mostra l'avviso di verifica dosaggi quando dosaggiPreservati è false", () => {
+  it("mostra l'avviso paziente sui dosaggi ma non espone mai note interne QA", () => {
     render(
       <EasyText
         unaFrase="Serve contro febbre e dolore."
-        versioneFacile={["Prendere secondo foglio."]}
+        versioneFacile={["Prendi secondo foglio."]}
         glossario={[]}
         domandeFarmacista={[]}
         dosaggiPreservati={false}
-        noteVerifica="Controlla la dose massima giornaliera nel foglio originale."
+        noteVerifica="Verifica manuale consigliata: dosaggi non riscontrati alla lettera nel testo sorgente (4 ore)."
       />
     )
     const alert = screen.getByRole("alert")
     expect(alert).toHaveTextContent(
       "Verifica sempre i dosaggi nel foglio illustrativo originale."
     )
-    expect(alert).toHaveTextContent("Controlla la dose massima giornaliera")
+    expect(alert).toHaveTextContent("controlla numeri e intervalli")
+    expect(alert).not.toHaveTextContent("Verifica manuale consigliata")
+    expect(alert).not.toHaveTextContent("non riscontrati alla lettera")
   })
 
   it("mostra l'avviso di fallback in caso di errore", () => {

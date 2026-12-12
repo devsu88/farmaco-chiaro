@@ -176,3 +176,39 @@ def test_testo_da_documento_usa_chiavi_strutturate_e_propaga_farmaco_mancante():
 
     with pytest.raises(KeyError):
         estrai_testo_da_documento("farmaco_che_non_esiste", "tutta")
+
+
+def test_verifica_dosaggi_riconosce_numeri_in_lettere_ed_equivalenze_g_mg():
+    sorgente = (
+        "La dose raccomandata è una compressa fino a tre volte al giorno. "
+        "L'intervallo non deve essere inferiore alle quattro ore. "
+        "Dose massima 3000 mg al giorno."
+    )
+    risultato = verifica_dosaggi(
+        sorgente,
+        {
+            "una_frase": "Serve per dolore e febbre.",
+            "versione_facile": [
+                "Prendi 1 compressa fino a 3 volte al giorno.",
+                "Aspetta almeno 4 ore tra una dose e l'altra.",
+                "Non superare 3 g al giorno.",
+            ],
+            "entita_verificate": {"dosaggi_preservati": True, "note": ""},
+        },
+    )
+    assert risultato["entita_verificate"]["dosaggi_preservati"] is True
+    assert risultato["entita_verificate"]["note"] == ""
+
+
+def test_semplifica_include_nome_farmaco_nel_prompt():
+    catturati = []
+
+    class _CaptureLLM(_LLM):
+        def invoke(self, messages):
+            catturati.append(messages[-1].content)
+            return super().invoke(messages)
+
+    testo = f"La dose raccomandata è 1 compressa o 1 bustina. {uuid.uuid4()}"
+    semplifica(testo, _CaptureLLM(), nome_farmaco="TACHIPIRINA 1000 mg compresse")
+    assert catturati
+    assert "TACHIPIRINA 1000 mg compresse" in catturati[0]

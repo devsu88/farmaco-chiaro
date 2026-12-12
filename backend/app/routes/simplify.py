@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app import farmaci
 from app.llm import SIMPLIFY_MODEL, build_llm, has_valid_api_key
 from app.observability import log_event
 from app.rate_limit import rate_limit
@@ -34,6 +35,7 @@ def simplify_status() -> dict:
 )
 def simplify(req: SimplifyRequest, request: Request) -> dict:
     """Semplifica una sezione del foglio illustrativo o un testo arbitrario."""
+    nome_farmaco = ""
     if req.testo is not None:
         testo = req.testo
     else:
@@ -49,11 +51,16 @@ def simplify(req: SimplifyRequest, request: Request) -> dict:
                 status_code=404,
                 detail="Sezione non disponibile per questo foglio illustrativo",
             )
+        farmaco_corrente = farmaci.get(req.farmaco_id)
+        if farmaco_corrente is not None:
+            nome_farmaco = farmaco_corrente.nome
 
     testo = pulisci_testo(testo)
 
     if not req.forza:
-        cached = cache.leggi_semplificazione(testo, SIMPLIFY_MODEL)
+        cached = cache.leggi_semplificazione(
+            testo, SIMPLIFY_MODEL, contesto=nome_farmaco
+        )
         if (
             cached is not None
             and not cached.get("errore")
@@ -89,7 +96,9 @@ def simplify(req: SimplifyRequest, request: Request) -> dict:
         return fallback("Servizio di semplificazione non disponibile al momento")
 
     llm = build_llm(model=SIMPLIFY_MODEL, temperature=0.2, max_tokens=2000)
-    risultato = semplifica(testo, llm, forza=req.forza)
+    risultato = semplifica(
+        testo, llm, forza=req.forza, nome_farmaco=nome_farmaco
+    )
     usage = risultato.get("usage") or {}
     log_event(
         request,

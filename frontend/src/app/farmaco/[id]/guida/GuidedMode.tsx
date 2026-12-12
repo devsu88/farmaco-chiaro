@@ -242,6 +242,26 @@ export function GuidedMode({
                 {schermata.testi.join("\n\n")}
               </p>
 
+              {schermata.troncato && (
+                <div
+                  role="note"
+                  className={`mt-4 rounded-md border p-3.5 text-sm leading-relaxed ${
+                    contrasto
+                      ? "border-yellow-300 bg-black text-yellow-200"
+                      : "border-amber-300 bg-amber-50 text-amber-950"
+                  }`}
+                >
+                  Nel foglio illustrativo originale ci sono altre avvertenze:{" "}
+                  <Link
+                    href={`/farmaco/${farmacoId}`}
+                    className="underline underline-offset-2 font-semibold"
+                  >
+                    apri il foglio completo per leggerle tutte
+                  </Link>
+                  .
+                </div>
+              )}
+
               <div className="mt-6 flex flex-wrap items-center gap-4">
                 <button
                   type="button"

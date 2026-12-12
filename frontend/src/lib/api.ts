@@ -93,6 +93,7 @@ export interface SchermataGuida {
   descrizione: string
   testi: string[]
   fonti: FonteCitata[]
+  troncato?: boolean
 }
 
 export interface GuidaResponse {
@@ -140,6 +141,7 @@ export interface SchedaResponse {
   quando_medico: string
   dose_dimenticata: string
   dose_dimenticata_trovata: boolean
+  sezioni_parziali?: string[]
   fonti: FonteCitata[]
   disclaimer: string
 }
