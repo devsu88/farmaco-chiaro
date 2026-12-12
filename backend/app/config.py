@@ -55,9 +55,10 @@ QDRANT_TIMEOUT = _float_env("QDRANT_TIMEOUT", 4.0)
 RETRIEVAL_MODE = os.getenv("RETRIEVAL_MODE", "semantic").strip().lower()
 
 # Embedding online (percorso web runtime, separato dal batch indexer offline).
-ONLINE_EMBEDDING_MODEL = os.getenv(
-    "EMBEDDING_MODEL", "nvidia/nemotron-3-embed-1b:free"
-).strip()
+ONLINE_EMBEDDING_MODEL = (
+    os.getenv("EMBEDDING_MODEL", "").strip()
+    or "nvidia/nemotron-3.5-embed-1b:free"
+)
 ONLINE_EMBEDDING_TIMEOUT = _float_env("ONLINE_EMBEDDING_TIMEOUT", 4.0)
 ONLINE_EMBEDDING_MAX_COOLDOWN = _float_env("ONLINE_EMBEDDING_MAX_COOLDOWN", 10.0)
 

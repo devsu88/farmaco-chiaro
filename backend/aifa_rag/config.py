@@ -52,5 +52,8 @@ CHUNK_MAX_TOKENS = 800
 CHUNK_OVERLAP_TOKENS = 80
 CHUNK_MIN_CHARS = 20
 
-EMBEDDING_MODEL = "nvidia/nemotron-3-embed-1b:free"
+EMBEDDING_MODEL = (
+    os.environ.get("EMBEDDING_MODEL", "").strip()
+    or "nvidia/nemotron-3.5-embed-1b:free"
+)
 EMBED_BATCH_SIZE = 32

@@ -57,7 +57,7 @@ def test_embed_texts_sends_model_and_auth(monkeypatch):
     emb.embed_texts(["x"])
 
     assert seen["url"] == "https://openrouter.ai/api/v1/embeddings"
-    assert seen["model"] == "nvidia/nemotron-3-embed-1b:free"
+    assert seen["model"] == "nvidia/nemotron-3.5-embed-1b:free"
     assert seen["auth"] == "Bearer k-123"
 
 

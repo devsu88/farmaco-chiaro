@@ -182,9 +182,16 @@ def test_build_index_reembeds_when_chunk_text_changes(tmp_path, monkeypatch):
 
 
 def test_write_qdrant_remote_uses_versioned_collection_and_alias_swap(tmp_path, monkeypatch):
+    import inspect
+
     import numpy as np
+    from qdrant_client import QdrantClient
 
     import aifa_rag.index as idx
+
+    assert "change_aliases_operations" in inspect.signature(
+        QdrantClient.update_collection_aliases
+    ).parameters
 
     events = []
 
@@ -218,8 +225,8 @@ def test_write_qdrant_remote_uses_versioned_collection_and_alias_swap(tmp_path, 
 
             return _Resp()
 
-        def update_collection_aliases(self, change_alias_operations):
-            events.append(("swap", len(change_alias_operations)))
+        def update_collection_aliases(self, change_aliases_operations):
+            events.append(("swap", len(change_aliases_operations)))
 
         def close(self):
             events.append(("close",))

@@ -215,7 +215,7 @@ def _swap_remote_alias(client, alias: str, new_physical: str) -> str | None:
             )
         )
     )
-    client.update_collection_aliases(change_alias_operations=ops)
+    client.update_collection_aliases(change_aliases_operations=ops)
     return previous_collection
 
 

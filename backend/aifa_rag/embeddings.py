@@ -1,4 +1,4 @@
-"""Embedding via OpenRouter (``nvidia/nemotron-3-embed-1b:free``).
+"""Embedding via OpenRouter (``nvidia/nemotron-3.5-embed-1b:free``).
 
 L'API è ``POST https://openrouter.ai/api/v1/embeddings`` con ``model`` e
 ``input`` (array di stringhe); la risposta contiene ``data[i].embedding``
