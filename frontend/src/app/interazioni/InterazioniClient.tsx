@@ -7,21 +7,25 @@ import {
   api,
   type FonteCitata,
   type InterazioniResponse,
+  type SearchResult,
 } from "@/lib/api"
+import { formattaTitoloFonte } from "@/lib/format"
 import { AccessibilitaBar } from "@/components/AccessibilitaBar"
+import { AudioControls } from "@/components/AudioControls"
 import { SearchBar } from "@/components/SearchBar"
+import { SiteFooter } from "@/components/SiteFooter"
 import {
   IconaAllerta,
   IconaArrowLeft,
   IconaDoppia,
   IconaInfo,
   IconaLayers,
-  IconaVolume2,
   IconaX,
 } from "@/components/Icone"
 import { useTTS } from "@/hooks/useTTS"
 
 const MAX_FARMACI = 6
+const STORAGE_INTERAZIONI = "fc-interazioni-selezionati"
 
 interface FarmacoSelezionato {
   id: string
@@ -112,46 +116,160 @@ function testoRiepilogoVocale(res: InterazioniResponse): string {
 
 export function InterazioniClient() {
   const searchParams = useSearchParams()
-  const farmacoIniziale = searchParams.get("farmaco")
+  const farmaciParam = searchParams.get("farmaci")
+  const farmacoSingolo = searchParams.get("farmaco")
+  const urlChiave = farmaciParam
+    ? `farmaci:${farmaciParam}`
+    : farmacoSingolo
+      ? `farmaco:${farmacoSingolo}`
+      : ""
 
   const [selezionati, setSelezionati] = useState<FarmacoSelezionato[]>([])
+  const [precaricamento, setPrecaricamento] = useState(Boolean(urlChiave))
   const [avvisoSelezione, setAvvisoSelezione] = useState<string | null>(null)
   const [risultato, setRisultato] = useState<InterazioniResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [errore, setErrore] = useState<string | null>(null)
+  const selezionatiRef = useRef<FarmacoSelezionato[]>([])
   const abortRef = useRef<AbortController | null>(null)
   const preloadedRef = useRef<string | null>(null)
   const risultatiRef = useRef<HTMLDivElement>(null)
-  const { speak, stop, speaking, loading: ttsLoading, error: ttsError } = useTTS()
+  const {
+    speak,
+    stop,
+    togglePause,
+    speaking,
+    paused,
+    loading: ttsLoading,
+    error: ttsError,
+    rate: ttsRate,
+    setRate: setTtsRate,
+    progress: ttsProgress,
+  } = useTTS()
 
-  // Precarica eventuale ?farmaco=<id> passato dalla pagina di un medicinale.
-  useEffect(() => {
-    if (!farmacoIniziale || preloadedRef.current === farmacoIniziale) return
-    preloadedRef.current = farmacoIniziale
-    const controller = new AbortController()
-    api
-      .getFarmaco(farmacoIniziale, controller.signal)
-      .then((dettaglio) => {
-        if (controller.signal.aborted) return
-        setSelezionati((prev) => {
-          if (prev.some((item) => item.id === dettaglio.id)) return prev
-          return [
-            ...prev,
-            {
-              id: dettaglio.id,
-              nome: dettaglio.nome,
-              principio_attivo: dettaglio.principio_attivo,
-            },
-          ].slice(0, MAX_FARMACI)
-        })
-      })
-      .catch(() => {
-        // ID non valido o non trovato: l'utente può comunque cercare normalmente.
-      })
-    return () => {
-      controller.abort()
+  const aggiornaUrlEStorage = useCallback((lista: FarmacoSelezionato[]) => {
+    try {
+      if (lista.length > 0) {
+        sessionStorage.setItem(STORAGE_INTERAZIONI, JSON.stringify(lista))
+      } else {
+        sessionStorage.removeItem(STORAGE_INTERAZIONI)
+      }
+    } catch {
+      // sessionStorage non disponibile
     }
-  }, [farmacoIniziale])
+    const ids = lista.map((item) => item.id).join(",")
+    const nextUrl =
+      lista.length > 0
+        ? `/interazioni?farmaci=${encodeURIComponent(ids)}`
+        : "/interazioni"
+    preloadedRef.current = lista.length > 0 ? `farmaci:${ids}` : ""
+    if (typeof window !== "undefined") {
+      try {
+        window.history.replaceState(null, "", nextUrl)
+      } catch {
+        // history non disponibile
+      }
+    }
+  }, [])
+
+  // Precarica eventuali ?farmaci=id1,id2 o ?farmaco=<id> (oppure sessionStorage al reload).
+  useEffect(() => {
+    if (preloadedRef.current === urlChiave) return
+    preloadedRef.current = urlChiave
+
+    const idsDaUrl = (
+      farmaciParam
+        ? farmaciParam.split(",")
+        : farmacoSingolo
+          ? [farmacoSingolo]
+          : []
+    )
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, MAX_FARMACI)
+
+    let cancelled = false
+    let completato = false
+    const controller = new AbortController()
+
+    async function sincronizza() {
+      await Promise.resolve()
+      if (cancelled) return
+
+      if (idsDaUrl.length === 0) {
+        setPrecaricamento(false)
+        try {
+          const salvati = sessionStorage.getItem(STORAGE_INTERAZIONI)
+          if (salvati) {
+            const parsed = JSON.parse(salvati) as FarmacoSelezionato[]
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              const ripristinati = parsed.slice(0, MAX_FARMACI)
+              selezionatiRef.current = ripristinati
+              setSelezionati(ripristinati)
+            }
+          }
+        } catch {
+          // ignora errori storage
+        }
+        completato = true
+        return
+      }
+
+      setPrecaricamento(true)
+      try {
+        const esiti = await Promise.allSettled(
+          idsDaUrl.map((id) => api.getFarmaco(id, controller.signal))
+        )
+        if (cancelled || controller.signal.aborted) return
+        const validi: FarmacoSelezionato[] = []
+        let nonTrovati = 0
+        for (const esito of esiti) {
+          if (esito.status === "fulfilled") {
+            const det = esito.value
+            if (!validi.some((item) => item.id === det.id)) {
+              validi.push({
+                id: det.id,
+                nome: det.nome,
+                principio_attivo: det.principio_attivo,
+              })
+            }
+          } else {
+            nonTrovati += 1
+          }
+        }
+        selezionatiRef.current = validi
+        setSelezionati(validi)
+        if (nonTrovati > 0) {
+          setAvvisoSelezione(
+            nonTrovati === 1
+              ? "Il medicinale indicato nel link non è stato trovato nel catalogo: cercalo qui sotto per aggiungerlo."
+              : "Alcuni medicinali indicati nel link non sono stati trovati nel catalogo."
+          )
+          aggiornaUrlEStorage(validi)
+        } else {
+          try {
+            sessionStorage.setItem(STORAGE_INTERAZIONI, JSON.stringify(validi))
+          } catch {
+            // sessionStorage non disponibile
+          }
+        }
+        completato = true
+      } finally {
+        if (!cancelled && !controller.signal.aborted) {
+          setPrecaricamento(false)
+        }
+      }
+    }
+
+    void sincronizza()
+    return () => {
+      cancelled = true
+      controller.abort()
+      if (!completato) {
+        preloadedRef.current = null
+      }
+    }
+  }, [urlChiave, farmaciParam, farmacoSingolo, aggiornaUrlEStorage])
 
   useEffect(() => {
     return () => {
@@ -180,13 +298,13 @@ export function InterazioniClient() {
         const res = await api.controllaInterazioni(ids, controller.signal)
         if (!controller.signal.aborted) {
           setRisultato(res)
-          setSelezionati(
-            res.farmaci.map((f) => ({
-              id: f.id,
-              nome: f.nome,
-              principio_attivo: f.principio_attivo,
-            }))
-          )
+          const aggiornati = res.farmaci.map((f) => ({
+            id: f.id,
+            nome: f.nome,
+            principio_attivo: f.principio_attivo,
+          }))
+          selezionatiRef.current = aggiornati
+          setSelezionati(aggiornati)
         }
       } catch (err) {
         if (
@@ -211,26 +329,42 @@ export function InterazioniClient() {
   )
 
   const aggiungiFarmaco = useCallback(
-    (id: string, nome?: string) => {
+    (id: string, nome?: string, principioAttivo?: string) => {
       setAvvisoSelezione(null)
       setRisultato(null)
       setErrore(null)
       stop()
-      setSelezionati((prev) => {
-        if (prev.some((item) => item.id === id)) {
-          setAvvisoSelezione("Questo medicinale è già nell'elenco.")
-          return prev
-        }
-        if (prev.length >= MAX_FARMACI) {
-          setAvvisoSelezione(
-            `Puoi confrontare al massimo ${MAX_FARMACI} medicinali per volta.`
-          )
-          return prev
-        }
-        return [...prev, { id, nome: nome?.trim() || id }]
-      })
+      const correnti = selezionatiRef.current
+      if (correnti.some((item) => item.id === id)) {
+        setAvvisoSelezione("Questo medicinale è già nell'elenco.")
+        return
+      }
+      if (correnti.length >= MAX_FARMACI) {
+        setAvvisoSelezione(
+          `Puoi confrontare al massimo ${MAX_FARMACI} medicinali per volta.`
+        )
+        return
+      }
+      const prossima: FarmacoSelezionato[] = [
+        ...correnti,
+        {
+          id,
+          nome: nome?.trim() || id,
+          principio_attivo: principioAttivo?.trim() || undefined,
+        },
+      ]
+      selezionatiRef.current = prossima
+      setSelezionati(prossima)
+      aggiornaUrlEStorage(prossima)
     },
-    [stop]
+    [stop, aggiornaUrlEStorage]
+  )
+
+  const aggiungiDaRisultato = useCallback(
+    (item: SearchResult) => {
+      aggiungiFarmaco(item.id, item.nome, item.principio_attivo)
+    },
+    [aggiungiFarmaco]
   )
 
   const rimuoviFarmaco = (id: string) => {
@@ -238,14 +372,19 @@ export function InterazioniClient() {
     setAvvisoSelezione(null)
     setRisultato(null)
     setErrore(null)
-    setSelezionati((prev) => prev.filter((item) => item.id !== id))
+    const prossima = selezionatiRef.current.filter((item) => item.id !== id)
+    selezionatiRef.current = prossima
+    setSelezionati(prossima)
+    aggiornaUrlEStorage(prossima)
   }
 
   const svuota = () => {
     abortRef.current?.abort()
     abortRef.current = null
     stop()
+    selezionatiRef.current = []
     setSelezionati([])
+    aggiornaUrlEStorage([])
     setRisultato(null)
     setErrore(null)
     setAvvisoSelezione(null)
@@ -254,7 +393,9 @@ export function InterazioniClient() {
 
   const caricaEsempio = (farmaci: FarmacoSelezionato[]) => {
     setAvvisoSelezione(null)
+    selezionatiRef.current = farmaci
     setSelezionati(farmaci)
+    aggiornaUrlEStorage(farmaci)
     void eseguiControllo(farmaci.map((f) => f.id))
   }
 
@@ -320,10 +461,26 @@ export function InterazioniClient() {
 
           <div className="mt-4">
             <SearchBar
-              onSelect={aggiungiFarmaco}
+              onSelect={() => {}}
+              onSelectItem={aggiungiDaRisultato}
+              onQueryChange={() => setAvvisoSelezione(null)}
               placeholder="Cerca e aggiungi un medicinale (es. Tachipirina, Aspirina, Moment)…"
             />
           </div>
+
+          {precaricamento && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mt-4 flex items-center gap-2.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-sm text-blue-950"
+            >
+              <span
+                aria-hidden="true"
+                className="h-4 w-4 animate-spin rounded-full border-2 border-blue-700 border-t-transparent"
+              />
+              Carico i medicinali selezionati…
+            </div>
+          )}
 
           {avvisoSelezione && (
             <p
@@ -380,13 +537,15 @@ export function InterazioniClient() {
               onClick={() =>
                 void eseguiControllo(selezionati.map((item) => item.id))
               }
-              className="inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-green-700 px-5 py-2.5 text-base font-semibold text-white transition-colors hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-green-600 focus:ring-offset-2"
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-green-700 px-5 py-2.5 text-base font-semibold text-white transition-colors hover:bg-green-800 disabled:cursor-not-allowed disabled:border disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700 disabled:hover:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-green-600 focus:ring-offset-2"
             >
               {loading
                 ? "Controllo nei fogli AIFA..."
-                : selezionati.length < 2
-                  ? "Aggiungi almeno 2 medicinali"
-                  : `Controlla questi ${selezionati.length} farmaci`}
+                : selezionati.length === 0
+                  ? "Seleziona almeno 2 medicinali"
+                  : selezionati.length === 1
+                    ? "Aggiungi un altro medicinale per confrontare"
+                    : `Controlla questi ${selezionati.length} farmaci`}
             </button>
             {selezionati.length > 0 && (
               <button
@@ -399,7 +558,7 @@ export function InterazioniClient() {
             )}
           </div>
 
-          {selezionati.length === 0 && (
+          {selezionati.length === 0 && !precaricamento && (
             <div className="mt-6 border-t border-gray-200 pt-4">
               <p className="text-sm font-semibold text-slate-700">
                 Oppure prova subito un esempio reale dal catalogo AIFA:
@@ -456,35 +615,21 @@ export function InterazioniClient() {
                   {risultato.azione}
                 </p>
 
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => speak(testoRiepilogoVocale(risultato))}
-                    disabled={ttsLoading}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-green-600"
-                  >
-                    <IconaVolume2 size={16} />
-                    {ttsLoading
-                      ? "Preparo l'audio..."
-                      : speaking
-                        ? "Riascolta riepilogo"
-                        : "Ascolta il riepilogo"}
-                  </button>
-                  {(speaking || ttsLoading) && (
-                    <button
-                      type="button"
-                      onClick={stop}
-                      className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-400 bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    >
-                      Ferma
-                    </button>
-                  )}
+                <div className="mt-4">
+                  <AudioControls
+                    labelAscolta="Ascolta il riepilogo"
+                    speaking={speaking}
+                    paused={paused}
+                    loading={ttsLoading}
+                    progress={ttsProgress}
+                    rate={ttsRate}
+                    error={ttsError}
+                    onSpeak={() => speak(testoRiepilogoVocale(risultato))}
+                    onTogglePause={togglePause}
+                    onStop={stop}
+                    onChangeRate={setTtsRate}
+                  />
                 </div>
-                {ttsError && (
-                  <p role="alert" className="mt-2 text-sm text-red-800">
-                    {ttsError}
-                  </p>
-                )}
               </section>
 
               {risultato.doppioni.length > 0 && (
@@ -625,11 +770,8 @@ export function InterazioniClient() {
                             className="inline-flex min-h-[44px] items-center text-sm font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-600 rounded px-1"
                           >
                             Leggi nel foglio originale di{" "}
-                            {item.farmaco_fonte_nome} ({item.fonte.sezione}
-                            {item.fonte.paragrafo
-                              ? `, ${item.fonte.paragrafo}`
-                              : ""}
-                            )
+                            {item.farmaco_fonte_nome} (
+                            {formattaTitoloFonte(item.fonte)})
                           </Link>
                         </div>
                       </article>
@@ -661,12 +803,13 @@ export function InterazioniClient() {
           )}
         </div>
 
-        <footer className="mt-8 border-t border-gray-200 pt-4">
-          <p className="text-sm text-slate-600 leading-relaxed">
-            {risultato?.disclaimer ||
-              "Le informazioni provengono dai fogli illustrativi AIFA. Non sostituisce il medico o il farmacista."}
-          </p>
-        </footer>
+        <SiteFooter
+          disclaimer={
+            risultato?.disclaimer ||
+            "Le informazioni provengono dai fogli illustrativi AIFA. Non sostituisce il medico o il farmacista."
+          }
+          className="mt-8"
+        />
       </main>
     </div>
   )

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { api, type GuidaResponse } from "@/lib/api"
+import { formattaTestoLeggibile, formattaTitoloFonte } from "@/lib/format"
 import { scrollBehaviorPreferito } from "@/lib/motion"
 import {
   IconaArrowLeft,
@@ -12,8 +13,9 @@ import {
   IconaGuida,
   IconaShare,
   IconaTestoGrande,
-  IconaVolume2,
 } from "@/components/Icone"
+import { AudioControls } from "@/components/AudioControls"
+import { SiteFooter } from "@/components/SiteFooter"
 import { Skeleton } from "@/components/Skeleton"
 import { usePreferenzeAccessibilita } from "@/hooks/usePreferenzeAccessibilita"
 import { useTTS } from "@/hooks/useTTS"
@@ -38,7 +40,18 @@ export function GuidedMode({
   const contrasto = preferenze.contrasto
   const testoGrande = preferenze.testo !== "normale"
   const titoloRef = useRef<HTMLHeadingElement>(null)
-  const { speak, stop, speaking, loading: ttsLoading, error: ttsError } = useTTS()
+  const {
+    speak,
+    stop,
+    togglePause,
+    speaking,
+    paused,
+    loading: ttsLoading,
+    error: ttsError,
+    rate: ttsRate,
+    setRate: setTtsRate,
+    progress: ttsProgress,
+  } = useTTS()
 
   if (prevFarmacoId !== farmacoId) {
     setPrevFarmacoId(farmacoId)
@@ -133,9 +146,6 @@ export function GuidedMode({
     ? "bg-black border-yellow-300 text-yellow-100"
     : "bg-white border-gray-200 text-gray-900"
   const classiTesto = testoGrande ? "text-2xl md:text-3xl" : "text-lg md:text-xl"
-  const classiAzioneAscolta = contrasto
-    ? "border-yellow-300 text-yellow-200"
-    : "border-green-700 text-green-800"
   const classiEtichettaTecnica = contrasto
     ? "text-yellow-200"
     : "text-gray-600"
@@ -151,9 +161,6 @@ export function GuidedMode({
   const classiLinkTorna = contrasto
     ? "border-yellow-300 text-yellow-200 hover:text-yellow-100"
     : "border-blue-700 text-blue-800 hover:text-blue-900"
-  const classiErroreTts = contrasto
-    ? "text-yellow-200 bg-black border border-yellow-300 px-3 py-2 rounded"
-    : "text-red-700"
   const classiIconaSchermata = contrasto ? "text-yellow-200" : "text-blue-700"
 
   const vaiA = (nuovoIndice: number) => {
@@ -239,7 +246,7 @@ export function GuidedMode({
                 {schermata.titolo}
               </h1>
               <p className={`${classiTesto} leading-relaxed whitespace-pre-line`}>
-                {schermata.testi.join("\n\n")}
+                {formattaTestoLeggibile(schermata.testi.join("\n\n"))}
               </p>
 
               {schermata.troncato && (
@@ -262,31 +269,22 @@ export function GuidedMode({
                 </div>
               )}
 
-              <div className="mt-6 flex flex-wrap items-center gap-4">
-                <button
-                  type="button"
-                  onClick={() => speak(testoSchermata)}
-                  disabled={ttsLoading}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 border-b-2 px-1 py-2 text-sm font-semibold uppercase tracking-wider hover:opacity-80 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-green-500 rounded-sm ${classiAzioneAscolta}`}
-                >
-                  <IconaVolume2 size={16} aria-hidden="true" />
-                  {ttsLoading ? "Preparo l'audio..." : speaking ? "Riascolta" : "Ascolta"}
-                </button>
-                {(speaking || ttsLoading) && (
-                  <button
-                    type="button"
-                    onClick={stop}
-                    className={`min-h-[44px] px-4 py-2 border rounded-md text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-gray-400 ${classiPulsanteIndietro}`}
-                  >
-                    Ferma
-                  </button>
-                )}
+              <div className="mt-6">
+                <AudioControls
+                  labelAscolta="Ascolta"
+                  speaking={speaking}
+                  paused={paused}
+                  loading={ttsLoading}
+                  progress={ttsProgress}
+                  rate={ttsRate}
+                  error={ttsError}
+                  contrasto={contrasto}
+                  onSpeak={() => speak(testoSchermata)}
+                  onTogglePause={togglePause}
+                  onStop={stop}
+                  onChangeRate={setTtsRate}
+                />
               </div>
-              {ttsError && (
-                <p role="alert" className={`text-sm mt-3 ${classiErroreTts}`}>
-                  {ttsError}
-                </p>
-              )}
 
               {schermata.fonti.map((fonte, posizione) => (
                 <details
@@ -302,8 +300,7 @@ export function GuidedMode({
                     “{fonte.testo_evidenziato}”
                   </blockquote>
                   <p className={`mt-2 text-sm ${classiEtichettaTecnica}`}>
-                    {fonte.sezione}
-                    {fonte.paragrafo ? `, ${fonte.paragrafo}` : ""}
+                    {formattaTitoloFonte(fonte)}
                   </p>
                   {fonte.blocco_id && (
                     <Link
@@ -337,24 +334,20 @@ export function GuidedMode({
               </ul>
 
               <div className="mt-8 flex flex-wrap items-center gap-4">
-                <button
-                  type="button"
-                  onClick={() => speak(testoSchermata)}
-                  disabled={ttsLoading}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 border-b-2 px-1 py-2 text-sm font-semibold uppercase tracking-wider hover:opacity-80 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-green-500 rounded-sm ${classiAzioneAscolta}`}
-                >
-                  <IconaVolume2 size={16} aria-hidden="true" />
-                  {ttsLoading ? "Preparo l'audio..." : speaking ? "Riascolta" : "Ascolta tutto"}
-                </button>
-                {(speaking || ttsLoading) && (
-                  <button
-                    type="button"
-                    onClick={stop}
-                    className={`min-h-[44px] px-4 py-2 border rounded-md text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-gray-400 ${classiPulsanteIndietro}`}
-                  >
-                    Ferma
-                  </button>
-                )}
+                <AudioControls
+                  labelAscolta="Ascolta tutto"
+                  speaking={speaking}
+                  paused={paused}
+                  loading={ttsLoading}
+                  progress={ttsProgress}
+                  rate={ttsRate}
+                  error={ttsError}
+                  contrasto={contrasto}
+                  onSpeak={() => speak(testoSchermata)}
+                  onTogglePause={togglePause}
+                  onStop={stop}
+                  onChangeRate={setTtsRate}
+                />
                 <Link
                   href={`/scheda/${farmacoId}`}
                   className={`inline-flex min-h-[44px] items-center gap-1.5 border-b-2 px-1 py-2 text-sm font-semibold uppercase tracking-wider hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-sm ${classiLinkTorna}`}
@@ -363,11 +356,6 @@ export function GuidedMode({
                   Invia a un familiare
                 </Link>
               </div>
-              {ttsError && (
-                <p role="alert" className={`text-sm mt-3 ${classiErroreTts}`}>
-                  {ttsError}
-                </p>
-              )}
             </>
           )}
         </section>
@@ -405,12 +393,11 @@ export function GuidedMode({
           )}
         </nav>
 
-        <p
-          className={`text-sm mt-8 text-center ${classiEtichettaTecnica}`}
-        >
-          La guida riporta il testo del foglio illustrativo AIFA. Non sostituisce
-          il medico o il farmacista.
-        </p>
+        <SiteFooter
+          disclaimer="La guida riporta il testo del foglio illustrativo AIFA. Non sostituisce il medico o il farmacista."
+          contrasto={contrasto}
+          className="mt-8"
+        />
       </main>
     </div>
   )

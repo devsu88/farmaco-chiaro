@@ -426,6 +426,7 @@ def _finalizza_risposta_generata(
     info_trovata = bool(parsed.get("informazione_trovata", bool(blocchi_fonte)))
 
     fonti: list[dict] = []
+    blocchi_visti: set[str] = set()
     for fonte_modello in parsed.get("fonti") or []:
         if not isinstance(fonte_modello, dict):
             continue
@@ -436,6 +437,11 @@ def _finalizza_risposta_generata(
             risposta=testo_risposta,
         )
         if fonte is not None:
+            bid = str(fonte.get("blocco_id") or "")
+            if bid and bid in blocchi_visti:
+                continue
+            if bid:
+                blocchi_visti.add(bid)
             fonti.append(fonte)
 
     if not fonti and blocchi_fonte:

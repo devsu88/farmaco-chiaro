@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 const MAX_CHUNK_CHARS = 1500
 const MAX_AUDIO_CACHE = 16
+export const VELOCITA_TTS = [0.85, 1, 1.15] as const
+export type VelocitaTTS = (typeof VELOCITA_TTS)[number]
 
 function spezzaParole(testo: string, maxChars: number): string[] {
   const parole = testo.trim().split(/\s+/)
@@ -42,7 +44,6 @@ export function dividiInChunk(testo: string, maxChars = MAX_CHUNK_CHARS): string
   if (!pulito) return []
   if (pulito.length <= maxChars) return [pulito]
 
-  // Separa su fine frase reale (non dopo cifre come 0.5 né abbreviazioni comuni) o paragrafo.
   const frasi = pulito
     .split(/(?<!\b(?:es|pag|max|min|dott|dr|sig|ecc|u|i))(?<!\d)(?<=[.!?])\s+|\n{2,}/i)
     .map((f) => f.trim())
@@ -75,14 +76,26 @@ function attesa(ms: number) {
 // davvero: è il segnale che l'audio è pronto (l'errore non lo produce).
 export function useTTS(onPronto?: () => void) {
   const [speaking, setSpeaking] = useState(false)
+  const [paused, setPaused] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [rate, setRateState] = useState<VelocitaTTS>(1)
+  const [progress, setProgress] = useState(0)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const urlRef = useRef<string | null>(null)
   const runIdRef = useRef(0)
+  const rateRef = useRef<VelocitaTTS>(1)
   const abortRef = useRef<AbortController | null>(null)
   const resolvePlaybackRef = useRef<(() => void) | null>(null)
   const cacheRef = useRef<Map<string, Blob>>(new Map())
+
+  const setRate = useCallback((nuovaVelocita: VelocitaTTS) => {
+    rateRef.current = nuovaVelocita
+    setRateState(nuovaVelocita)
+    if (audioRef.current) {
+      audioRef.current.playbackRate = nuovaVelocita
+    }
+  }, [])
 
   const stop = useCallback(() => {
     runIdRef.current += 1
@@ -98,18 +111,48 @@ export function useTTS(onPronto?: () => void) {
     if (audioRef.current) {
       audioRef.current.onended = null
       audioRef.current.onerror = null
+      audioRef.current.ontimeupdate = null
       audioRef.current.pause()
       audioRef.current.currentTime = 0
       audioRef.current.src = ""
       audioRef.current = null
     }
     if (urlRef.current) {
-      URL.revokeObjectURL(urlRef.current)
+      URL.revokeObjectURL?.(urlRef.current)
       urlRef.current = null
     }
     setSpeaking(false)
+    setPaused(false)
     setLoading(false)
+    setProgress(0)
   }, [])
+
+  const pause = useCallback(() => {
+    const audio = audioRef.current
+    if (!audio || audio.paused) return
+    audio.pause()
+    setPaused(true)
+  }, [])
+
+  const resume = useCallback(() => {
+    const audio = audioRef.current
+    if (!audio || !audio.paused) return
+    audio.playbackRate = rateRef.current
+    void audio
+      .play()
+      .then(() => setPaused(false))
+      .catch(() => {
+        setError("Impossibile riprendere la riproduzione audio.")
+      })
+  }, [])
+
+  const togglePause = useCallback(() => {
+    if (paused) {
+      resume()
+    } else {
+      pause()
+    }
+  }, [paused, pause, resume])
 
   useEffect(() => {
     return () => stop()
@@ -155,6 +198,8 @@ export function useTTS(onPronto?: () => void) {
     async (
       blob: Blob,
       runId: number,
+      chunkIndex: number,
+      totalChunks: number,
       onProntoChunk?: () => void
     ): Promise<void> => {
       if (runId !== runIdRef.current) return
@@ -163,11 +208,28 @@ export function useTTS(onPronto?: () => void) {
       urlRef.current = url
 
       const audio = new Audio(url)
+      audio.playbackRate = rateRef.current
       audioRef.current = audio
 
       await new Promise<void>((resolve) => {
         resolvePlaybackRef.current = resolve
-        audio.onended = () => resolve()
+        audio.ontimeupdate = () => {
+          if (runId !== runIdRef.current) return
+          const frac =
+            audio.duration && Number.isFinite(audio.duration) && audio.duration > 0
+              ? Math.min(1, audio.currentTime / audio.duration)
+              : 0
+          const pct = Math.round(((chunkIndex + frac) / Math.max(1, totalChunks)) * 100)
+          setProgress(Math.min(100, Math.max(0, pct)))
+        }
+        audio.onended = () => {
+          if (runId === runIdRef.current) {
+            setProgress(
+              Math.round(((chunkIndex + 1) / Math.max(1, totalChunks)) * 100)
+            )
+          }
+          resolve()
+        }
         audio.onerror = () => {
           if (runId === runIdRef.current) {
             setError("Impossibile riprodurre l'audio in questo browser.")
@@ -183,6 +245,7 @@ export function useTTS(onPronto?: () => void) {
               return
             }
             setSpeaking(true)
+            setPaused(false)
             setLoading(false)
             onProntoChunk?.()
           })
@@ -200,6 +263,7 @@ export function useTTS(onPronto?: () => void) {
       if (audioRef.current === audio) {
         audio.onended = null
         audio.onerror = null
+        audio.ontimeupdate = null
         audioRef.current = null
       }
       if (urlRef.current === url) {
@@ -220,13 +284,13 @@ export function useTTS(onPronto?: () => void) {
       abortRef.current = controller
       setError(null)
       setLoading(true)
+      setPaused(false)
+      setProgress(0)
 
       try {
         const chunks = dividiInChunk(text)
         if (chunks.length === 0) return
 
-        // Il primo chunk che parte avvisa una sola volta, anche quando il
-        // testo è spezzato in più richieste.
         let notificato = false
         const onProntoChunk = onPronto
           ? () => {
@@ -246,16 +310,13 @@ export function useTTS(onPronto?: () => void) {
           const blob = await nextBlobPromise!
           if (runId !== runIdRef.current) return
 
-          // Prefetch del chunk successivo mentre quello corrente viene riprodotto.
-          // Agganciamo un handler no-op per evitare unhandledRejection se `stop()`
-          // interrompe la riproduzione prima che il ciclo faccia `await`.
           nextBlobPromise =
             i + 1 < chunks.length
               ? scaricaBlob(chunks[i + 1], controller.signal)
               : null
           nextBlobPromise?.catch(() => undefined)
 
-          await riproduciBlob(blob, runId, onProntoChunk)
+          await riproduciBlob(blob, runId, i, chunks.length, onProntoChunk)
           if (runId !== runIdRef.current) return
           if (i + 1 < chunks.length) await attesa(120)
         }
@@ -263,6 +324,7 @@ export function useTTS(onPronto?: () => void) {
         if (runId !== runIdRef.current) return
         if (err instanceof Error && err.name === "AbortError") return
         setSpeaking(false)
+        setPaused(false)
         setError(
           err instanceof Error
             ? err.message
@@ -272,6 +334,7 @@ export function useTTS(onPronto?: () => void) {
         if (runId === runIdRef.current) {
           setLoading(false)
           setSpeaking(false)
+          setPaused(false)
           if (abortRef.current === controller) {
             abortRef.current = null
           }
@@ -281,5 +344,18 @@ export function useTTS(onPronto?: () => void) {
     [scaricaBlob, riproduciBlob, stop, onPronto]
   )
 
-  return { speak, stop, speaking, loading, error }
+  return {
+    speak,
+    stop,
+    pause,
+    resume,
+    togglePause,
+    speaking,
+    paused,
+    loading,
+    error,
+    rate,
+    setRate,
+    progress,
+  }
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { api, type FonteCitata } from "@/lib/api"
+import { formattaTitoloFonte } from "@/lib/format"
 import { scrollBehaviorPreferito } from "@/lib/motion"
 
 const MAX_STORICO = 10
@@ -21,6 +22,7 @@ interface MessaggioChat {
   testo: string
   fonti?: FonteCitata[]
   redFlag?: boolean
+  interrotta?: boolean
 }
 
 interface ChatPanelProps {
@@ -42,10 +44,12 @@ export function ChatPanel({
   const [loading, setLoading] = useState(false)
   const [statoCaricamento, setStatoCaricamento] = useState(STATO_INIZIALE)
   const [testoStreaming, setTestoStreaming] = useState("")
+  const [limiteRaggiunto, setLimiteRaggiunto] = useState(false)
   const [sessioneId, setSessioneId] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const testoStreamingRef = useRef("")
   const isOpenRef = useRef(isOpen)
 
   // Azzera lo storico solo quando cambia farmaco; chiudere e riaprire la chat
@@ -98,23 +102,38 @@ export function ChatPanel({
   const interrompi = () => {
     abortRef.current?.abort()
     abortRef.current = null
+    const parziale = testoStreamingRef.current.trim()
+    testoStreamingRef.current = ""
     setLoading(false)
     setTestoStreaming("")
     setStatoCaricamento(STATO_INIZIALE)
+    setMessaggi((prev) => [
+      ...prev,
+      {
+        ruolo: "assistente",
+        testo: parziale || "Risposta interrotta su tua richiesta.",
+        interrotta: true,
+      },
+    ])
   }
 
   const invia = async (testoEsplicito?: string) => {
     const testo = (testoEsplicito ?? input).trim()
     if (!testo || loading) return
 
-    const storico = messaggi.slice(-MAX_STORICO).map((m) => ({
-      ruolo: m.ruolo,
-      testo: m.testo.slice(0, MAX_STORICO_TESTO),
-    }))
+    const storico = messaggi
+      .filter((m) => !m.interrotta)
+      .slice(-MAX_STORICO)
+      .map((m) => ({
+        ruolo: m.ruolo,
+        testo: m.testo.slice(0, MAX_STORICO_TESTO),
+      }))
     setMessaggi((prev) => [...prev, { ruolo: "utente", testo }])
     setInput("")
+    setLimiteRaggiunto(false)
     setLoading(true)
     setStatoCaricamento(STATO_INIZIALE)
+    testoStreamingRef.current = ""
     setTestoStreaming("")
 
     abortRef.current?.abort()
@@ -133,10 +152,14 @@ export function ChatPanel({
           onStatus: (messaggio, _fase, reset) => {
             if (controller.signal.aborted) return
             if (messaggio) setStatoCaricamento(messaggio)
-            if (reset) setTestoStreaming("")
+            if (reset) {
+              testoStreamingRef.current = ""
+              setTestoStreaming("")
+            }
           },
           onDelta: (chunk) => {
             if (controller.signal.aborted) return
+            testoStreamingRef.current += chunk
             setTestoStreaming((prev) => prev + chunk)
           },
         },
@@ -145,6 +168,7 @@ export function ChatPanel({
       if (controller.signal.aborted) return
 
       if (res.sessione_id) setSessioneId(res.sessione_id)
+      testoStreamingRef.current = ""
       setTestoStreaming("")
       setMessaggi((prev) => [
         ...prev,
@@ -291,6 +315,11 @@ export function ChatPanel({
                   Emergenza medica
                 </p>
               )}
+              {m.interrotta && (
+                <p className="text-xs font-semibold uppercase tracking-wider text-amber-900 mb-1">
+                  Risposta interrotta
+                </p>
+              )}
               <p className="whitespace-pre-line">{m.testo}</p>
               {m.redFlag && (
                 <a
@@ -311,8 +340,7 @@ export function ChatPanel({
                     title={fonte.testo_evidenziato.slice(0, 160)}
                     className="inline-flex min-h-[36px] items-center text-left text-sm font-medium text-blue-700 underline underline-offset-2 hover:text-blue-900 rounded px-1 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
-                    Vai alla fonte {indice + 1}: {fonte.sezione}
-                    {fonte.paragrafo ? `, ${fonte.paragrafo}` : ""}
+                    Vai alla fonte {indice + 1}: {formattaTitoloFonte(fonte)}
                   </button>
                 ))}
               </div>
@@ -355,9 +383,25 @@ export function ChatPanel({
             ref={inputRef}
             type="text"
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              const valore = e.target.value
+              if (valore.length > MAX_MESSAGGIO) {
+                setInput(valore.slice(0, MAX_MESSAGGIO))
+                setLimiteRaggiunto(true)
+              } else {
+                setInput(valore)
+                setLimiteRaggiunto(valore.length >= MAX_MESSAGGIO)
+              }
+            }}
+            onPaste={(e) => {
+              const incollato = e.clipboardData?.getData("text") ?? ""
+              if (input.length + incollato.length > MAX_MESSAGGIO) {
+                setLimiteRaggiunto(true)
+              }
+            }}
             placeholder="Scrivi una domanda sul farmaco..."
             aria-label="Domanda sul farmaco"
+            aria-describedby="chat-limite-caratteri"
             maxLength={MAX_MESSAGGIO}
             className="flex-1 min-h-[44px] px-3 py-2 text-base border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none"
             disabled={loading}
@@ -365,12 +409,38 @@ export function ChatPanel({
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            className="min-h-[44px] px-4 py-2 text-sm font-semibold bg-blue-700 text-white rounded-lg disabled:bg-gray-300 disabled:text-gray-600 hover:bg-blue-800 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="min-h-[44px] px-4 py-2 text-sm font-semibold bg-blue-700 text-white rounded-lg disabled:bg-slate-200 disabled:text-slate-700 disabled:border disabled:border-slate-300 hover:bg-blue-800 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-600"
           >
             Invia
           </button>
         </form>
-        <p className="text-sm text-gray-600 mt-2 text-center">
+        <div
+          id="chat-limite-caratteri"
+          className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+        >
+          <span
+            role={limiteRaggiunto ? "status" : undefined}
+            className={
+              limiteRaggiunto || input.length >= 850
+                ? "font-medium text-amber-900"
+                : "text-slate-600"
+            }
+          >
+            {limiteRaggiunto
+              ? `Limite massimo di ${MAX_MESSAGGIO} caratteri raggiunto.`
+              : `Massimo ${MAX_MESSAGGIO} caratteri`}
+          </span>
+          <span
+            className={
+              input.length >= 850
+                ? "font-semibold text-amber-900"
+                : "text-slate-600"
+            }
+          >
+            {input.length}/{MAX_MESSAGGIO}
+          </span>
+        </div>
+        <p className="text-sm text-gray-600 mt-1.5 text-center">
           Non sostituisce il medico o il farmacista.
         </p>
       </div>

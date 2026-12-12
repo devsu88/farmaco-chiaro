@@ -1,33 +1,25 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react"
-import {
-  IconaCompass,
-  IconaMessage,
-  IconaMore,
-  IconaRefresh,
-  IconaShare,
-} from "./Icone"
+import { IconaBookOpen, IconaMore, IconaRefresh, IconaShare } from "./Icone"
 
 interface PiuMenuProps {
-  chatAperta: boolean
   semplificando?: boolean
-  onApriChat: () => void
-  onApriScenario: () => void
+  mostraRigenera?: boolean
   onCondividi: () => void
   onRigenera: () => void
+  onStampa?: () => void
 }
 
 const stileVoce =
-  "flex min-h-[44px] w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm font-medium text-gray-800 transition-colors enabled:hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+  "flex min-h-[44px] w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm font-medium text-gray-900 transition-colors enabled:hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-600 disabled:text-slate-500 disabled:bg-slate-50 disabled:cursor-not-allowed"
 
 export function PiuMenu({
-  chatAperta,
   semplificando = false,
-  onApriChat,
-  onApriScenario,
+  mostraRigenera = true,
   onCondividi,
   onRigenera,
+  onStampa,
 }: PiuMenuProps) {
   const [aperto, setAperto] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -36,7 +28,6 @@ export function PiuMenu({
 
   const chiudi = useCallback(() => setAperto(false), [])
 
-  // Chiude su click esterno e su Escape, come la tendina della ricerca.
   useEffect(() => {
     if (!aperto) return
 
@@ -60,7 +51,6 @@ export function PiuMenu({
     }
   }, [aperto, chiudi])
 
-  // All'apertura il focus entra nella prima voce disponibile.
   useEffect(() => {
     if (!aperto) return
     menuRef.current
@@ -76,7 +66,6 @@ export function PiuMenu({
     )
 
   const onKeyDownMenu = (event: KeyboardEvent<HTMLDivElement>) => {
-    // Con role="menu" il Tab esce dal menu invece di attraversarlo.
     if (event.key === "Tab") {
       chiudi()
       return
@@ -103,8 +92,6 @@ export function PiuMenu({
     }
   }
 
-  // Dopo una voce il focus torna al trigger: se l'azione apre un pannello,
-  // sarà il pannello a spostarlo dove serve.
   const esegui = (azione: () => void) => {
     azione()
     chiudi()
@@ -120,7 +107,7 @@ export function PiuMenu({
         aria-label="Altre funzioni"
         aria-haspopup="menu"
         aria-expanded={aperto}
-        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-600"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-600"
       >
         <IconaMore size={18} />
       </button>
@@ -131,51 +118,45 @@ export function PiuMenu({
           role="menu"
           aria-label="Altre funzioni"
           onKeyDown={onKeyDownMenu}
-          className="absolute right-0 z-30 mt-2 w-64 rounded-md border border-gray-200 bg-white py-1 shadow-sm"
+          className="absolute right-0 z-30 mt-2 w-64 rounded-md border border-gray-200 bg-white py-1 shadow-md"
         >
-          <button
-            type="button"
-            role="menuitem"
-            disabled={chatAperta}
-            aria-disabled={chatAperta ? true : undefined}
-            onClick={() => esegui(onApriChat)}
-            className={stileVoce}
-          >
-            <IconaMessage size={14} className="shrink-0 text-gray-400" />
-            {chatAperta ? "Chat aperta" : "Chiedi al chatbot"}
-          </button>
-
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => esegui(onApriScenario)}
-            className={stileVoce}
-          >
-            <IconaCompass size={14} className="shrink-0 text-gray-400" />
-            Cosa faccio se…?
-          </button>
-
           <button
             type="button"
             role="menuitem"
             onClick={() => esegui(onCondividi)}
             className={stileVoce}
           >
-            <IconaShare size={14} className="shrink-0 text-gray-400" />
-            Condividi
+            <IconaShare size={15} className="shrink-0 text-slate-600" />
+            Condividi scheda
           </button>
 
-          <button
-            type="button"
-            role="menuitem"
-            disabled={semplificando}
-            aria-disabled={semplificando ? true : undefined}
-            onClick={() => esegui(onRigenera)}
-            className={stileVoce}
-          >
-            <IconaRefresh size={14} className="shrink-0 text-gray-600" />
-            {semplificando ? "Generazione in corso..." : "Rigenera versione facile"}
-          </button>
+          {mostraRigenera && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={semplificando}
+              aria-disabled={semplificando ? true : undefined}
+              onClick={() => esegui(onRigenera)}
+              className={stileVoce}
+            >
+              <IconaRefresh size={15} className="shrink-0 text-slate-600" />
+              {semplificando
+                ? "Generazione in corso..."
+                : "Rigenera versione facile"}
+            </button>
+          )}
+
+          {onStampa && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => esegui(onStampa)}
+              className={stileVoce}
+            >
+              <IconaBookOpen size={15} className="shrink-0 text-slate-600" />
+              Stampa foglio
+            </button>
+          )}
         </div>
       )}
     </div>

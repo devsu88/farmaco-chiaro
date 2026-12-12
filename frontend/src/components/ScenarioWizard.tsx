@@ -8,6 +8,8 @@ import {
   type ScenarioPreview,
   type ScenarioResponse,
 } from "@/lib/api"
+import { formattaTitoloFonte } from "@/lib/format"
+import { AudioControls } from "@/components/AudioControls"
 import { IconaGuida } from "@/components/Icone"
 import { useTTS } from "@/hooks/useTTS"
 import { useDialogFocusTrap } from "@/hooks/useDialogFocusTrap"
@@ -50,7 +52,18 @@ export function ScenarioWizard({
   const panelRef = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
   const saltatoAFonteRef = useRef(false)
-  const { speak, stop, speaking, loading: ttsLoading, error: ttsError } = useTTS()
+  const {
+    speak,
+    stop,
+    togglePause,
+    speaking,
+    paused,
+    loading: ttsLoading,
+    error: ttsError,
+    rate: ttsRate,
+    setRate: setTtsRate,
+    progress: ttsProgress,
+  } = useTTS()
 
   if (prevFarmacoId !== farmacoId) {
     setPrevFarmacoId(farmacoId)
@@ -291,8 +304,7 @@ export function ScenarioWizard({
                       }}
                       className="flex min-h-[44px] items-center text-left text-sm font-medium text-blue-700 underline underline-offset-2 hover:text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-600 rounded px-1"
                     >
-                      Vai alla fonte: {fonte.sezione}
-                      {fonte.paragrafo ? `, ${fonte.paragrafo}` : ""}
+                      Vai alla fonte: {formattaTitoloFonte(fonte)}
                     </button>
                   ))}
                 </div>
@@ -306,30 +318,22 @@ export function ScenarioWizard({
                 </p>
               )}
 
-              <div className="mt-5 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <AudioControls
+                  labelAscolta="Ascolta"
+                  speaking={speaking}
+                  paused={paused}
+                  loading={ttsLoading}
+                  progress={ttsProgress}
+                  rate={ttsRate}
+                  error={ttsError}
+                  onSpeak={() =>
                     speak(`${risultato.risposta} ${risultato.azione}`)
                   }
-                  disabled={ttsLoading}
-                  className="inline-flex min-h-[44px] items-center px-4 py-2.5 bg-green-700 text-white rounded-lg text-sm font-semibold hover:bg-green-800 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-green-600"
-                >
-                  {ttsLoading
-                    ? "Preparo l'audio..."
-                    : speaking
-                      ? "Riascolta"
-                      : "Ascolta"}
-                </button>
-                {(speaking || ttsLoading) && (
-                  <button
-                    type="button"
-                    onClick={stop}
-                    className="inline-flex min-h-[44px] items-center px-4 py-2.5 border border-gray-400 rounded-lg text-sm font-semibold text-gray-800 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  >
-                    Ferma
-                  </button>
-                )}
+                  onTogglePause={togglePause}
+                  onStop={stop}
+                  onChangeRate={setTtsRate}
+                />
                 <Link
                   href={`/scheda/${farmacoId}`}
                   className="inline-flex min-h-[44px] items-center px-4 py-2.5 bg-blue-700 text-white rounded-lg text-sm font-semibold hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-600"

@@ -4,7 +4,9 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 import QRCode from "qrcode"
 import { api, type SchedaResponse } from "@/lib/api"
+import { formattaTestoLeggibile } from "@/lib/format"
 import { AccessibilitaBar } from "@/components/AccessibilitaBar"
+import { SiteFooter } from "@/components/SiteFooter"
 
 function subscribeNoop() {
   return () => {}
@@ -36,7 +38,7 @@ function Sezione({
   testo: string
   icona: string
 }) {
-  const contenuto = testo.trim()
+  const contenuto = formattaTestoLeggibile(testo)
   return (
     <section className="border border-gray-200 rounded-xl p-4 bg-white break-inside-avoid print:break-inside-avoid print:border-gray-400">
       <h2 className="text-sm font-semibold text-green-800 uppercase tracking-wide mb-2 print:text-black">
@@ -358,19 +360,24 @@ export function ShareCard({
           </Link>
         </div>
 
-        <footer className="border-t border-gray-200 pt-4 space-y-2 break-inside-avoid print:break-inside-avoid">
-          <p className="text-sm text-gray-700 leading-relaxed">
-            {scheda.disclaimer}
-          </p>
+        <SiteFooter
+          disclaimer={scheda.disclaimer}
+          className="break-inside-avoid print:break-inside-avoid"
+        >
           <p className="text-sm text-gray-600 leading-relaxed">
             I testi delle sezioni principali sono riportati dal foglio
             illustrativo AIFA; le indicazioni generali di sicurezza sono
-            segnalate. Fonti AIFA citate ({scheda.fonti.length} passaggi)
+            segnalate. Fonti AIFA citate:{" "}
+            {scheda.fonti.length === 1
+              ? "1 passaggio"
+              : `${scheda.fonti.length} passaggi`}
             {sezioniCitate.length > 0
-              ? `: ${sezioniCitate.join(" · ")}.`
+              ? ` da ${sezioniCitate.length} ${
+                  sezioniCitate.length === 1 ? "sezione" : "sezioni"
+                } (${sezioniCitate.join(" · ")}).`
               : "."}
           </p>
-        </footer>
+        </SiteFooter>
       </main>
     </div>
   )

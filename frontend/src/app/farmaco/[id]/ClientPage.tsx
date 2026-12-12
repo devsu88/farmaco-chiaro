@@ -19,12 +19,14 @@ import {
   type SimplifyResponse,
 } from "@/lib/api"
 import { AccessibilitaBar } from "@/components/AccessibilitaBar"
+import { AudioControls } from "@/components/AudioControls"
 import { FormulazioniSwitcher } from "@/components/FormulazioniSwitcher"
 import { OriginalDocument } from "@/components/OriginalDocument"
 import { EasyText } from "@/components/EasyText"
 import { ChatPanel } from "@/components/ChatPanel"
 import { ScenarioWizard } from "@/components/ScenarioWizard"
 import { PiuMenu } from "@/components/PiuMenu"
+import { SiteFooter } from "@/components/SiteFooter"
 import { Skeleton } from "@/components/Skeleton"
 import { Toast } from "@/components/Toast"
 import {
@@ -34,13 +36,15 @@ import {
   IconaCompass,
   IconaLayers,
   IconaMessage,
-  IconaRefresh,
-  IconaVolume2,
 } from "@/components/Icone"
 import { useTTS } from "@/hooks/useTTS"
 import { useDialogFocusTrap } from "@/hooks/useDialogFocusTrap"
 import {
+  leggiStatoPaginaFarmaco,
+  leggiVersioneInSessione,
   registraVersioneGenerata,
+  salvaStatoPaginaFarmaco,
+  salvaVersioneInSessione,
   versioneGiaGenerata,
 } from "@/lib/versioni-generate"
 import { aggiungiRicercaRecente } from "@/lib/ricerche-recenti"
@@ -116,7 +120,6 @@ const stileTabBase =
 
 const stileAzione =
   "inline-flex min-h-[44px] items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-offset-2"
-const azioneVerde = `${stileAzione} border-green-700 bg-green-700 text-white hover:bg-green-800 focus:ring-green-600`
 const azioneBlu = `${stileAzione} border-blue-700 bg-white text-blue-800 hover:bg-blue-50 focus:ring-blue-600`
 const azioneBluAttiva = `${stileAzione} border-blue-800 bg-blue-800 text-white hover:bg-blue-900 focus:ring-blue-600`
 const azioneScenario = `${stileAzione} border-amber-700 bg-amber-50 text-amber-950 hover:bg-amber-100 focus:ring-amber-600`
@@ -141,9 +144,14 @@ export default function ClientPage({
   const {
     speak,
     stop,
+    togglePause,
     speaking,
+    paused,
     loading: ttsLoading,
     error: ttsError,
+    rate: ttsRate,
+    setRate: setTtsRate,
+    progress: ttsProgress,
   } = useTTS(notificaAudioPronto)
 
   const hasInitial = Boolean(initialFarmaco && initialFarmaco.id === farmacoId)
@@ -162,6 +170,7 @@ export default function ClientPage({
     null
   )
   const [semplificando, setSemplificando] = useState(false)
+  const [caricamentoDaCache, setCaricamentoDaCache] = useState(false)
   const [vista, setVista] = useState<Vista>(
     fonteParam ? "originale" : "semplice"
   )
@@ -189,6 +198,7 @@ export default function ClientPage({
     )
     setLoading(!hasInitial)
     setSemplificando(false)
+    setCaricamentoDaCache(false)
     setError(null)
     setSimplifyError(null)
     setVersioneFacile(null)
@@ -212,6 +222,7 @@ export default function ClientPage({
   const fonteParamRef = useRef<string | null>(fonteParam)
   const chatDrawerRef = useRef<HTMLDivElement>(null)
   const chatSaltatoAFonteRef = useRef(false)
+  const statoRipristinatoPerRef = useRef<string | null>(null)
   const headerRef = useRef<HTMLElement>(null)
   const [headerHeight, setHeaderHeight] = useState(152)
 
@@ -303,10 +314,11 @@ export default function ClientPage({
   })
 
   const semplifica = useCallback(
-    async (forza = false, notifica = true) => {
+    async (forza = false, notifica = true, daCache = false) => {
       if (semplificandoRef.current) return
       const idChiamata = farmacoId
       semplificandoRef.current = true
+      setCaricamentoDaCache(daCache && !forza)
       setSemplificando(true)
       setSimplifyError(null)
 
@@ -330,6 +342,7 @@ export default function ClientPage({
         setVersioneFacile(versione)
         if (!fonteEvidenziataRef.current) impostaFonte(null)
         registraVersioneGenerata(farmacoId)
+        salvaVersioneInSessione(farmacoId, versione)
         if (notifica) {
           setToast(
             versione.cached
@@ -346,25 +359,82 @@ export default function ClientPage({
         if (farmacoIdRef.current === idChiamata) {
           semplificandoRef.current = false
           setSemplificando(false)
+          setCaricamentoDaCache(false)
         }
       }
     },
     [farmacoId, impostaFonte]
   )
 
+  // Ripristina stato vista/banner/scroll salvato in sessione quando si torna da guida o scheda.
+  useEffect(() => {
+    if (fonteParamRef.current) {
+      statoRipristinatoPerRef.current = farmacoId
+      return
+    }
+    const salvato = leggiStatoPaginaFarmaco(farmacoId)
+    if (!salvato) {
+      statoRipristinatoPerRef.current = farmacoId
+      return
+    }
+    let frameScroll = 0
+    const frame = window.requestAnimationFrame(() => {
+      setVista(salvato.vista)
+      if (salvato.fonteEvidenziata) {
+        impostaFonte(salvato.fonteEvidenziata)
+      }
+      statoRipristinatoPerRef.current = farmacoId
+      if (salvato.scrollY > 0) {
+        frameScroll = window.requestAnimationFrame(() => {
+          window.scrollTo({ top: salvato.scrollY, behavior: "auto" })
+        })
+      }
+    })
+    return () => {
+      window.cancelAnimationFrame(frame)
+      if (frameScroll) window.cancelAnimationFrame(frameScroll)
+    }
+  }, [farmacoId, impostaFonte])
+
+  // Salva stato vista/banner/scroll durante la permanenza e allo smontaggio.
+  useEffect(() => {
+    const salva = () => {
+      if (statoRipristinatoPerRef.current !== farmacoId) return
+      salvaStatoPaginaFarmaco(farmacoId, {
+        vista,
+        fonteEvidenziata: fonteEvidenziataRef.current,
+        scrollY: typeof window !== "undefined" ? Math.round(window.scrollY) : 0,
+      })
+    }
+    salva()
+    window.addEventListener("pagehide", salva)
+    return () => {
+      salva()
+      window.removeEventListener("pagehide", salva)
+    }
+  }, [farmacoId, vista, fonteEvidenziata])
+
   useEffect(() => {
     let cancelled = false
     const controller = new AbortController()
 
     farmacoIdRef.current = farmacoId
-    fonteEvidenziataRef.current = null
     semplificandoRef.current = false
     stop()
 
-    if (hasInitial) {
-      if (!fonteParamRef.current && versioneGiaGenerata(farmacoId)) {
-        void semplifica(false, false)
+    const ripristinaVersioneFacile = () => {
+      const inSessione = leggiVersioneInSessione(farmacoId)
+      if (inSessione) {
+        setVersioneFacile(inSessione)
+        return
       }
+      if (!fonteParamRef.current && versioneGiaGenerata(farmacoId)) {
+        void semplifica(false, false, true)
+      }
+    }
+
+    if (hasInitial) {
+      ripristinaVersioneFacile()
       return () => {
         cancelled = true
         controller.abort()
@@ -399,9 +469,7 @@ export default function ClientPage({
       setDocumento(documentoCaricato)
       setLoading(false)
 
-      if (!fonteParamRef.current && versioneGiaGenerata(farmacoId)) {
-        void semplifica(false, false)
-      }
+      ripristinaVersioneFacile()
     }
 
     void carica()
@@ -630,52 +698,17 @@ export default function ClientPage({
               {chatOpen ? "Chiudi chat" : "Chat"}
             </button>
 
-            {versioneFacileValida && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => speak(testoDaLeggere)}
-                  disabled={ttsLoading}
-                  aria-label={
-                    ttsLoading
-                      ? "Preparo l'audio"
-                      : speaking
-                        ? "Riascolta la versione facile"
-                        : "Ascolta la versione facile"
-                  }
-                  className={azioneVerde}
-                >
-                  <IconaVolume2 size={16} />
-                  {ttsLoading
-                    ? "Preparo l'audio..."
-                    : speaking
-                      ? "Riascolta"
-                      : "Ascolta"}
-                </button>
-                {(speaking || ttsLoading) && (
-                  <button
-                    type="button"
-                    onClick={stop}
-                    className={azioneNeutra}
-                  >
-                    Ferma
-                  </button>
-                )}
-              </>
-            )}
-
             <div className="ml-auto">
               <PiuMenu
-                chatAperta={chatOpen}
                 semplificando={semplificando}
-                onApriChat={() => setChatOpen(true)}
-                onApriScenario={() => setScenarioOpen(true)}
+                mostraRigenera={versioneFacileValida}
                 onCondividi={() => router.push(`/scheda/${farmacoId}`)}
                 onRigenera={() => {
                   setChatOpen(false)
                   setVista("semplice")
                   void semplifica(true)
                 }}
+                onStampa={() => window.print()}
               />
             </div>
           </div>
@@ -712,11 +745,15 @@ export default function ClientPage({
                 <div className="bg-white border border-green-200 rounded-lg p-8 flex flex-col items-center justify-center min-h-[200px]">
                   <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-700 mb-4" />
                   <p className="text-sm font-medium text-gray-800">
-                    Sto generando la versione semplificata...
+                    {caricamentoDaCache
+                      ? "Recupero la versione facile salvata…"
+                      : "Sto generando la versione semplificata..."}
                   </p>
-                  <p className="text-sm text-gray-600 mt-1">
-                    Può richiedere fino a 30 secondi
-                  </p>
+                  {!caricamentoDaCache && (
+                    <p className="text-sm text-gray-600 mt-1">
+                      Può richiedere fino a 30 secondi
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -749,51 +786,25 @@ export default function ClientPage({
                     </button>
                   </div>
 
-                  <div className="border-t border-gray-200 pt-4">
+                  <div className="border-t border-gray-200 pt-4 space-y-2">
                     {versioneFacile.cached && (
                       <p className="text-sm text-slate-600">
                         Versione già disponibile, caricata dalla cache.
                       </p>
                     )}
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => speak(testoDaLeggere)}
-                        disabled={ttsLoading}
-                        className={azioneVerde}
-                      >
-                        <IconaVolume2 size={16} />
-                        {ttsLoading
-                          ? "Preparo l'audio..."
-                          : speaking
-                            ? "Riascolta"
-                            : "Ascolta la versione facile"}
-                      </button>
-                      {(speaking || ttsLoading) && (
-                        <button
-                          type="button"
-                          onClick={stop}
-                          className={azioneNeutra}
-                        >
-                          Ferma
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void semplifica(true)}
-                        disabled={semplificando || ttsLoading}
-                        title="Rigenera la versione semplificata ignorando la cache"
-                        className={azioneNeutra}
-                      >
-                        <IconaRefresh size={16} />
-                        Rigenera
-                      </button>
-                    </div>
-                    {ttsError && (
-                      <p role="alert" className="mt-2 text-sm text-red-700">
-                        {ttsError}
-                      </p>
-                    )}
+                    <AudioControls
+                      labelAscolta="Ascolta la versione facile"
+                      speaking={speaking}
+                      paused={paused}
+                      loading={ttsLoading}
+                      progress={ttsProgress}
+                      rate={ttsRate}
+                      error={ttsError}
+                      onSpeak={() => speak(testoDaLeggere)}
+                      onTogglePause={togglePause}
+                      onStop={stop}
+                      onChangeRate={setTtsRate}
+                    />
                   </div>
                 </>
               )}
@@ -883,10 +894,10 @@ export default function ClientPage({
           </div>
         </div>
 
-        <p className="mt-8 text-sm text-slate-600">
-          Fonte: fogli illustrativi AIFA · Non sostituisce il parere del medico
-          o del farmacista.
-        </p>
+        <SiteFooter
+          disclaimer="Fonte: fogli illustrativi AIFA · Non sostituisce il parere del medico o del farmacista."
+          className="mt-8"
+        />
       </main>
 
       <ScenarioWizard

@@ -9,13 +9,24 @@ import {
   resetFormulazioniEspanso,
 } from "../FormulazioniSwitcher"
 import { ScenarioWizard } from "../ScenarioWizard"
+import { PiuMenu } from "../PiuMenu"
+import { AudioControls } from "../AudioControls"
 import { GuidedMode } from "@/app/farmaco/[id]/guida/GuidedMode"
 import { ShareCard } from "@/app/scheda/[id]/ShareCard"
 import { InterazioniClient } from "@/app/interazioni/InterazioniClient"
 import { api, type GuidaResponse, type SchedaResponse } from "@/lib/api"
+import { formattaTestoLeggibile, formattaTitoloFonte } from "@/lib/format"
+
+let mockSearchParams = new URLSearchParams()
+const mockRouterReplace = vi.fn()
+const mockRouterPush = vi.fn()
 
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => mockSearchParams,
+  useRouter: () => ({
+    replace: mockRouterReplace,
+    push: mockRouterPush,
+  }),
 }))
 
 vi.mock("qrcode", () => ({
@@ -26,7 +37,11 @@ vi.mock("qrcode", () => ({
 
 afterEach(() => {
   vi.restoreAllMocks()
+  mockSearchParams = new URLSearchParams()
+  mockRouterReplace.mockReset()
+  mockRouterPush.mockReset()
   window.localStorage.clear()
+  window.sessionStorage.clear()
   resetFormulazioniEspanso()
   delete document.documentElement.dataset.fcContrast
   delete document.documentElement.dataset.fcFont
@@ -202,11 +217,12 @@ describe("ChatPanel", () => {
     expect(capturedSignal?.aborted).toBe(false)
   })
 
-  it("interrompe una richiesta SSE in corso al click su Interrompi", async () => {
+  it("interrompe una richiesta SSE in corso al click su Interrompi lasciando etichetta Risposta interrotta", async () => {
     let capturedSignal: AbortSignal | undefined
     vi.spyOn(api, "chatStream").mockImplementation((_body, callbacks, signal) => {
       capturedSignal = signal
       callbacks?.onStatus?.("Cerco nel foglio illustrativo...", "ricerca")
+      callbacks?.onDelta?.("Inizio risposta parziale")
       return new Promise(() => {})
     })
 
@@ -224,6 +240,46 @@ describe("ChatPanel", () => {
         screen.queryByRole("button", { name: "Interrompi" })
       ).not.toBeInTheDocument()
     })
+    expect(screen.getByText("Risposta interrotta")).toBeInTheDocument()
+    expect(screen.getByText("Inizio risposta parziale")).toBeInTheDocument()
+  })
+
+  it("mostra contatore caratteri 0/1000 con avviso al limite e non duplica titoli fonte uguali", async () => {
+    vi.spyOn(api, "chatStream").mockResolvedValue({
+      risposta: "Può causare effetti rari.",
+      fonti: [
+        {
+          blocco_id: "012745_01_4_00",
+          documento: "Foglio illustrativo TACHIPIRINA",
+          sezione: "4. Possibili effetti indesiderati",
+          paragrafo: "4. Possibili effetti indesiderati",
+          testo_evidenziato: "Come tutti i medicinali...",
+          verificata: true,
+        },
+      ],
+      sessione_id: "sess-cnt",
+      fallback_usato: false,
+    })
+
+    render(<ChatPanel farmacoId="012745_01" isOpen={true} onClose={vi.fn()} />)
+    expect(screen.getByText("Massimo 1000 caratteri")).toBeInTheDocument()
+    expect(screen.getByText("0/1000")).toBeInTheDocument()
+
+    const input = screen.getByLabelText("Domanda sul farmaco")
+    const testoLungo = "a".repeat(1005)
+    fireEvent.change(input, { target: { value: testoLungo } })
+    expect(screen.getByText("1000/1000")).toBeInTheDocument()
+    expect(screen.getByText(/Limite massimo di 1000 caratteri/i)).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: "Effetti?" } })
+    fireEvent.click(screen.getByRole("button", { name: "Invia" }))
+
+    const btnFonte = await screen.findByRole("button", {
+      name: /Vai alla fonte 1:/i,
+    })
+    expect(btnFonte.textContent).toBe(
+      "Vai alla fonte 1: 4. Possibili effetti indesiderati"
+    )
   })
 })
 
@@ -404,19 +460,46 @@ describe("ShareCard", () => {
     disclaimer: "Non sostituisce il medico o il farmacista.",
   }
 
-  it("mostra fallback ambra su sezione vuota, QR SVG, Copia link e sezioni citate", async () => {
-    render(<ShareCard farmacoId="005982_01" initialScheda={schedaMock} />)
+  it("mostra fallback ambra su sezione vuota, QR SVG, Copia link, conteggio coerente passaggi/sezioni e footer legale", async () => {
+    render(
+      <ShareCard
+        farmacoId="005982_01"
+        initialScheda={{
+          ...schedaMock,
+          a_cosa_serve: "Adulti La dose è di 1 compressa ogni non meno di 4\n\nore.",
+        }}
+      />
+    )
 
     expect(
       screen.getByText(/Questa informazione non è stata estratta automaticamente/)
     ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Adulti — La dose è di 1 compressa ogni non meno di 4 ore."
+      )
+    ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Copia link" })).toBeInTheDocument()
     expect(
-      screen.getByText(/Fonti AIFA citate \(2 passaggi\): 1\. Che cos'è · 2\. Avvertenze\./)
+      screen.getByText(
+        /Fonti AIFA citate: 2 passaggi da 2 sezioni \(1\. Che cos'è · 2\. Avvertenze\)\./
+      )
     ).toBeInTheDocument()
     expect(
       screen.getByText("Non sostituisce il medico o il farmacista.")
     ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Privacy" })).toHaveAttribute(
+      "href",
+      "/privacy"
+    )
+    expect(screen.getByRole("link", { name: "Termini d'uso" })).toHaveAttribute(
+      "href",
+      "/termini"
+    )
+    expect(screen.getByRole("link", { name: "Contatti" })).toHaveAttribute(
+      "href",
+      "/contatti"
+    )
 
     await waitFor(() => {
       const qrImg = screen.getByAltText("Codice QR per aprire questa scheda")
@@ -701,5 +784,153 @@ describe("InterazioniClient", () => {
     expect(
       screen.getByText(/non garantisce che non esistano interazioni/i)
     ).toBeInTheDocument()
+  })
+
+  it("adatta la CTA disabilitata a 0/1/2 farmaci, mostra subito il principio attivo e azzera l'avviso duplicato cercando altro", async () => {
+    vi.spyOn(api, "search").mockResolvedValue({
+      query: "moment",
+      risultati: [
+        {
+          id: "025669_01",
+          nome: "MOMENT 200 mg compresse rivestite",
+          principio_attivo: "IBUPROFENE",
+          motivo: "nome",
+          score: 120,
+        },
+      ],
+    })
+
+    render(<InterazioniClient />)
+
+    const cta0 = screen.getByRole("button", {
+      name: "Seleziona almeno 2 medicinali",
+    })
+    expect(cta0).toBeDisabled()
+
+    const input = screen.getByRole("combobox")
+    fireEvent.change(input, { target: { value: "moment" } })
+    const opt = await screen.findByRole("option")
+    fireEvent.click(opt)
+
+    // Principio attivo visibile subito e CTA aggiornata per 1 solo farmaco mancante.
+    expect(screen.getByText("IBUPROFENE")).toBeInTheDocument()
+    const cta1 = screen.getByRole("button", {
+      name: "Aggiungi un altro medicinale per confrontare",
+    })
+    expect(cta1).toBeDisabled()
+    expect(window.location.pathname + window.location.search).toBe(
+      "/interazioni?farmaci=025669_01"
+    )
+
+    // Riselezione dello stesso farmaco -> avviso, che sparisce appena l'utente cerca altro.
+    fireEvent.change(input, { target: { value: "moment" } })
+    const opt2 = await screen.findByRole("option")
+    fireEvent.click(opt2)
+    expect(screen.getByText(/già nell'elenco/i)).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: "tachi" } })
+    expect(screen.queryByText(/già nell'elenco/i)).not.toBeInTheDocument()
+  })
+
+  it("segnala ?farmaco=xyz inesistente, ripulisce l'URL e ripristina selezioni da sessionStorage", async () => {
+    mockSearchParams = new URLSearchParams("farmaco=xyz")
+    vi.spyOn(api, "getFarmaco").mockRejectedValue(new Error("Not found"))
+
+    const { unmount } = render(<InterazioniClient />)
+
+    expect(
+      await screen.findByText(/non è stato trovato nel catalogo/i)
+    ).toBeInTheDocument()
+    expect(window.location.pathname + window.location.search).toBe(
+      "/interazioni"
+    )
+    unmount()
+
+    // Reload senza query string con sessionStorage valorizzato -> ripristina entrambi i farmaci.
+    mockSearchParams = new URLSearchParams()
+    window.sessionStorage.setItem(
+      "fc-interazioni-selezionati",
+      JSON.stringify([
+        { id: "012745_03", nome: "TACHIPIRINA 500 mg", principio_attivo: "PARACETAMOLO" },
+        { id: "025669_01", nome: "MOMENT 200 mg", principio_attivo: "IBUPROFENE" },
+      ])
+    )
+    render(<InterazioniClient />)
+
+    expect(await screen.findByText("TACHIPIRINA 500 mg")).toBeInTheDocument()
+    expect(screen.getByText("MOMENT 200 mg")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Controlla questi 2 farmaci" })
+    ).toBeEnabled()
+  })
+})
+
+describe("Wave 3 utility e controlli (format, PiuMenu, AudioControls)", () => {
+  it("formattaTitoloFonte evita duplicati e formattaTestoLeggibile sistema interruzioni PDF", () => {
+    expect(
+      formattaTitoloFonte({
+        sezione: "4. Possibili effetti indesiderati",
+        paragrafo: "4. Possibili effetti indesiderati",
+      })
+    ).toBe("4. Possibili effetti indesiderati")
+    expect(
+      formattaTitoloFonte({
+        sezione: "2. Avvertenze",
+        paragrafo: "Gravidanza",
+      })
+    ).toBe("2. Avvertenze, Gravidanza")
+    expect(
+      formattaTestoLeggibile("Adulti La dose è di 1 compressa ogni non meno di 4\n\nore.")
+    ).toBe("Adulti — La dose è di 1 compressa ogni non meno di 4 ore.")
+  })
+
+  it("PiuMenu contiene solo azioni secondarie non duplicate in header", () => {
+    render(
+      <PiuMenu
+        semplificando={false}
+        mostraRigenera={true}
+        onCondividi={vi.fn()}
+        onRigenera={vi.fn()}
+        onStampa={vi.fn()}
+      />
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Altre funzioni" }))
+    const items = screen.getAllByRole("menuitem").map((el) => el.textContent?.trim())
+    expect(items).toEqual([
+      "Condividi scheda",
+      "Rigenera versione facile",
+      "Stampa foglio",
+    ])
+  })
+
+  it("AudioControls mostra Pausa/Riprendi, Ferma, velocità e avanzamento senza Riascolta durante la riproduzione", () => {
+    const onTogglePause = vi.fn()
+    const onStop = vi.fn()
+    const onChangeRate = vi.fn()
+
+    render(
+      <AudioControls
+        labelAscolta="Ascolta la versione facile"
+        speaking={true}
+        paused={false}
+        loading={false}
+        progress={42}
+        rate={1}
+        error={null}
+        onSpeak={vi.fn()}
+        onTogglePause={onTogglePause}
+        onStop={onStop}
+        onChangeRate={onChangeRate}
+      />
+    )
+
+    expect(screen.queryByRole("button", { name: /Riascolta/i })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Pausa" }))
+    expect(onTogglePause).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole("button", { name: "Ferma" }))
+    expect(onStop).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole("button", { name: /Velocità audio 1x/i }))
+    expect(onChangeRate).toHaveBeenCalledWith(1.15)
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42")
   })
 })

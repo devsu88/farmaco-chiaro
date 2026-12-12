@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef } from "react"
 import { HighlightSpan } from "./HighlightSpan"
 import type { DocumentoResponse, FonteCitata } from "@/lib/api"
+import { formattaTitoloFonte } from "@/lib/format"
 import { scrollBehaviorPreferito } from "@/lib/motion"
 
 interface OriginalDocumentProps {
@@ -120,8 +121,7 @@ export function OriginalDocument({
             className="mt-2 p-2.5 bg-blue-50 rounded border border-blue-200"
           >
             <p className="text-sm font-medium text-blue-900">
-              Fonte citata: {fonte.sezione}
-              {fonte.paragrafo ? `, ${fonte.paragrafo}` : ""}
+              Fonte citata: {formattaTitoloFonte(fonte)}
               {fonte.verificata === false ? " (non verificata)" : ""}
             </p>
           </div>

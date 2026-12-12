@@ -234,3 +234,31 @@ def test_http_chat_stream_sse_completo_ed_errore_provider(monkeypatch):
     assert eventi_err[-1][0] == "error"
     assert eventi_err[-1][1]["status"] == 502
     assert "non ho trovato" not in eventi_err[-1][1]["messaggio"].lower()
+
+
+def test_stream_chat_deduplica_fonti_per_blocco_id(monkeypatch):
+    """Se il modello cita lo stesso blocco_id più volte, done.fonti non deve duplicarlo."""
+    llm = _FakeStreamingLLM(
+        [
+            [
+                '{"risposta": "Tachipirina serve per dolore e febbre.", ',
+                '"fonti": [',
+                '{"blocco_id": "012745_01_1_00", "citazione": "dolore"}, ',
+                '{"blocco_id": "012745_01_1_00", "citazione": "febbre"}',
+                '], "informazione_trovata": true}',
+            ]
+        ]
+    )
+    monkeypatch.setattr("graph.chat_graph.get_llm", lambda: llm)
+
+    eventi = list(
+        stream_chat(
+            messaggi=[{"ruolo": "utente", "testo": "A cosa serve per la febbre?"}],
+            farmaco_id="012745_01",
+            sessione_id="s-dedup",
+        )
+    )
+    done = eventi[-1][1]
+    blocco_ids = [f["blocco_id"] for f in done["fonti"]]
+    assert len(blocco_ids) == len(set(blocco_ids))
+    assert blocco_ids.count("012745_01_1_00") <= 1

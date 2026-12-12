@@ -6,8 +6,11 @@ class FakeAudio {
   static instances: FakeAudio[] = []
   src: string
   currentTime = 0
+  duration = 10
+  playbackRate = 1
   onended: (() => void) | null = null
   onerror: (() => void) | null = null
+  ontimeupdate: (() => void) | null = null
   paused = false
 
   constructor(url: string) {
@@ -16,6 +19,7 @@ class FakeAudio {
   }
 
   play() {
+    this.paused = false
     return Promise.resolve()
   }
 
@@ -146,5 +150,61 @@ describe("useTTS", () => {
     expect(result.current.loading).toBe(false)
     expect(result.current.speaking).toBe(false)
     expect(result.current.error).toBeNull()
+  })
+
+  it("supporta pausa, ripresa, velocità 1.15x e avanzamento progressivo", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(new Blob(["RIFF"], { type: "audio/wav" }), {
+        status: 200,
+        headers: { "content-type": "audio/wav" },
+      })
+    )
+    const { result } = renderHook(() => useTTS())
+
+    let promessa!: Promise<void>
+    await act(async () => {
+      promessa = result.current.speak("Leggi questo testo con controlli.")
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const audio = FakeAudio.instances[0]
+    expect(result.current.speaking).toBe(true)
+    expect(result.current.paused).toBe(false)
+    expect(result.current.rate).toBe(1)
+
+    act(() => {
+      audio.currentTime = 5
+      audio.ontimeupdate?.()
+    })
+    expect(result.current.progress).toBe(50)
+
+    act(() => {
+      result.current.setRate(1.15)
+    })
+    expect(result.current.rate).toBe(1.15)
+    expect(audio.playbackRate).toBe(1.15)
+
+    act(() => {
+      result.current.togglePause()
+    })
+    expect(result.current.paused).toBe(true)
+    expect(audio.paused).toBe(true)
+
+    await act(async () => {
+      result.current.togglePause()
+      await Promise.resolve()
+    })
+    expect(result.current.paused).toBe(false)
+    expect(audio.paused).toBe(false)
+
+    await act(async () => {
+      audio.onended?.()
+      await promessa
+    })
+    expect(result.current.speaking).toBe(false)
+    expect(result.current.paused).toBe(false)
+    expect(result.current.progress).toBe(100)
   })
 })

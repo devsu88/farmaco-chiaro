@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
 import { SearchBar } from "@/components/SearchBar"
 import { AccessibilitaBar } from "@/components/AccessibilitaBar"
+import { SiteFooter } from "@/components/SiteFooter"
 import {
   IconaBookOpen,
   IconaCheckCircle,
@@ -216,12 +217,9 @@ export default function Home() {
         </ul>
       </main>
 
-      <footer className="mx-auto max-w-4xl px-4 pb-8">
-        <p className="text-sm text-slate-600">
-          Fonte ufficiale: fogli illustrativi AIFA · Non sostituisce il parere
-          del medico o del farmacista.
-        </p>
-      </footer>
+      <div className="mx-auto max-w-4xl px-4 pb-8">
+        <SiteFooter />
+      </div>
     </div>
   )
 }
