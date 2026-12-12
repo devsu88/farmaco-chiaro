@@ -244,7 +244,7 @@ export function SearchBar({
           aria-controls={listaAperta ? "risultati-ricerca" : undefined}
           aria-expanded={listaAperta}
           aria-activedescendant={activeDescendant}
-          className={`w-full min-h-[48px] py-3 pl-11 text-base border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none transition-all bg-white text-gray-900 ${
+          className={`w-full min-h-[48px] py-3 pl-11 text-base border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none transition-all bg-white text-gray-900 placeholder:text-slate-600 ${
             query ? "pr-20" : "pr-4"
           }`}
           onFocus={() => setIsOpen(haRisultati || mostraMessaggio)}

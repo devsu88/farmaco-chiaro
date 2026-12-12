@@ -46,6 +46,9 @@ html[data-fc-contrast="high"] .bg-\[\#fbfcfe\],
 html[data-fc-contrast="high"] .bg-white,
 html[data-fc-contrast="high"] .bg-gray-50,
 html[data-fc-contrast="high"] .bg-gray-100,
+html[data-fc-contrast="high"] .bg-slate-50,
+html[data-fc-contrast="high"] .bg-slate-100,
+html[data-fc-contrast="high"] .bg-slate-200,
 html[data-fc-contrast="high"] .bg-blue-50,
 html[data-fc-contrast="high"] .bg-amber-50,
 html[data-fc-contrast="high"] .bg-red-50,
@@ -64,6 +67,8 @@ html[data-fc-contrast="high"] span,
 html[data-fc-contrast="high"] li,
 html[data-fc-contrast="high"] dt,
 html[data-fc-contrast="high"] dd,
+html[data-fc-contrast="high"] th,
+html[data-fc-contrast="high"] td,
 html[data-fc-contrast="high"] h1,
 html[data-fc-contrast="high"] h2,
 html[data-fc-contrast="high"] h3,
@@ -74,6 +79,34 @@ html[data-fc-contrast="high"] h4 {
 
 html[data-fc-contrast="high"] input {
   background-color: #111111 !important;
+}
+
+html[data-fc-contrast="high"] input::placeholder {
+  color: #fde047 !important;
+  opacity: 0.85 !important;
+}
+
+html[data-fc-contrast="high"] button:disabled {
+  background-color: #111111 !important;
+  color: #fde047 !important;
+  border-color: #fde047 !important;
+  border-style: dashed !important;
+  opacity: 0.8 !important;
+}
+
+html[data-fc-contrast="high"] table {
+  border-color: #fde047 !important;
+  background-color: #000000 !important;
+}
+
+html[data-fc-contrast="high"] thead th {
+  background-color: #18181b !important;
+  color: #fde047 !important;
+}
+
+html[data-fc-contrast="high"] .fc-skeleton {
+  background-color: #18181b !important;
+  border: 1px solid rgba(253, 224, 71, 0.55) !important;
 }
 
 html[data-fc-contrast="high"] button.bg-gray-900,

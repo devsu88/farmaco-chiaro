@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useRef } from "react"
 import { HighlightSpan } from "./HighlightSpan"
 import type { DocumentoResponse, FonteCitata } from "@/lib/api"
-import { formattaTitoloFonte } from "@/lib/format"
+import {
+  analizzaContenutoDocumento,
+  formattaTitoloFonte,
+} from "@/lib/format"
 import { scrollBehaviorPreferito } from "@/lib/motion"
 
 interface OriginalDocumentProps {
@@ -103,11 +106,11 @@ export function OriginalDocument({
     <section
       ref={containerRef}
       aria-label="Foglio illustrativo originale"
-      className="bg-gray-50 border border-gray-200 rounded-lg max-h-[70vh] overflow-y-auto"
+      className="bg-gray-50 border border-gray-200 rounded-lg"
     >
       <div
         ref={stickyHeaderRef}
-        className="sticky top-0 z-10 bg-gray-50 px-4 pt-4 pb-3 border-b border-gray-200"
+        className="sticky top-[var(--fc-header-h,152px)] z-10 bg-gray-50 px-4 pt-4 pb-3 border-b border-gray-200 rounded-t-lg"
       >
         <div className="flex items-center gap-2">
           <span aria-hidden="true" className="w-2 h-2 rounded-full bg-gray-500" />
@@ -136,21 +139,70 @@ export function OriginalDocument({
             </h2>
             {sezione.blocchi.map((blocco) => {
               const attivo = blocco.blocco_id === bloccoAttivo
+              const segmenti = analizzaContenutoDocumento(blocco.testo)
+              const renderTesto = (valore: string) =>
+                attivo && fonte ? (
+                  <HighlightSpan
+                    testo={valore}
+                    evidenzia={fonte.testo_evidenziato}
+                  />
+                ) : (
+                  valore
+                )
               return (
                 <div
                   key={attivo ? `${blocco.blocco_id}-${focusNonce}` : blocco.blocco_id}
                   id={`blocco-${blocco.blocco_id}`}
-                  className={`mb-3 whitespace-pre-line rounded px-2 py-1 ${
+                  className={`mb-3 space-y-2 rounded px-2 py-1 ${
                     attivo ? "fc-flash bg-yellow-50 ring-1 ring-yellow-300" : ""
                   }`}
                 >
-                  {attivo && fonte ? (
-                    <HighlightSpan
-                      testo={blocco.testo}
-                      evidenzia={fonte.testo_evidenziato}
-                    />
-                  ) : (
-                    blocco.testo
+                  {segmenti.map((seg, idx) =>
+                    seg.tipo === "testo" ? (
+                      <div key={idx} className="whitespace-pre-line">
+                        {renderTesto(seg.contenuto)}
+                      </div>
+                    ) : (
+                      <div
+                        key={idx}
+                        className="my-2 overflow-x-auto rounded-md border border-gray-300 bg-white"
+                      >
+                        <table className="w-full border-collapse text-left text-sm leading-snug">
+                          {seg.intestazione && (
+                            <thead>
+                              <tr className="border-b border-gray-300 bg-slate-100">
+                                {seg.intestazione.map((cella, colIdx) => (
+                                  <th
+                                    key={colIdx}
+                                    scope="col"
+                                    className="border-r border-gray-200 px-3 py-2 font-semibold text-slate-900 last:border-r-0 align-top"
+                                  >
+                                    {renderTesto(cella)}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                          )}
+                          <tbody>
+                            {seg.righe.map((riga, rowIdx) => (
+                              <tr
+                                key={rowIdx}
+                                className="border-b border-gray-200 last:border-b-0 even:bg-slate-50/70"
+                              >
+                                {riga.map((cella, colIdx) => (
+                                  <td
+                                    key={colIdx}
+                                    className="border-r border-gray-200 px-3 py-2 text-slate-900 last:border-r-0 align-top"
+                                  >
+                                    {renderTesto(cella)}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )
                   )}
                 </div>
               )

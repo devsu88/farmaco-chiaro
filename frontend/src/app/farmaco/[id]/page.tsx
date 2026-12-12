@@ -2,6 +2,7 @@ import { Suspense } from "react"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import ClientPage from "./ClientPage"
+import { PageLoader } from "@/components/PageLoader"
 import {
   fetchDocumentoServer,
   fetchFarmacoServer,
@@ -45,15 +46,10 @@ export default async function FarmacoDetailPage({ params }: Props) {
   return (
     <Suspense
       fallback={
-        <main
-          id="contenuto-principale"
-          aria-busy="true"
-          className="min-h-screen bg-[#fbfcfe] px-4 py-6"
-        >
-          <p className="text-sm text-slate-700">
-            Sto caricando il foglio illustrativo…
-          </p>
-        </main>
+        <PageLoader
+          variante="farmaco"
+          messaggio="Sto caricando il foglio illustrativo…"
+        />
       }
     >
       <ClientPage

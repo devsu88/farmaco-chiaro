@@ -9,14 +9,13 @@ import {
   IconaArrowLeft,
   IconaArrowRight,
   IconaCheckCircle,
-  IconaContrasto,
   IconaGuida,
   IconaShare,
-  IconaTestoGrande,
 } from "@/components/Icone"
+import { AccessibilitaBar } from "@/components/AccessibilitaBar"
 import { AudioControls } from "@/components/AudioControls"
+import { PageLoader } from "@/components/PageLoader"
 import { SiteFooter } from "@/components/SiteFooter"
-import { Skeleton } from "@/components/Skeleton"
 import { usePreferenzeAccessibilita } from "@/hooks/usePreferenzeAccessibilita"
 import { useTTS } from "@/hooks/useTTS"
 
@@ -35,8 +34,7 @@ export function GuidedMode({
   const [indice, setIndice] = useState(0)
   const [loading, setLoading] = useState(!hasInitial)
   const [error, setError] = useState<string | null>(null)
-  const { preferenze, impostaTesto, toggleContrasto } =
-    usePreferenzeAccessibilita()
+  const { preferenze } = usePreferenzeAccessibilita()
   const contrasto = preferenze.contrasto
   const testoGrande = preferenze.testo !== "normale"
   const titoloRef = useRef<HTMLHeadingElement>(null)
@@ -92,15 +90,10 @@ export function GuidedMode({
 
   if (loading) {
     return (
-      <main
-        id="contenuto-principale"
-        aria-busy="true"
-        className="min-h-screen bg-[#fbfcfe] flex flex-col items-center justify-center p-8"
-      >
-        <Skeleton className="h-8 w-48 mb-6" />
-        <Skeleton className="h-72 w-full max-w-5xl" />
-        <p className="sr-only">Preparo il percorso guidato...</p>
-      </main>
+      <PageLoader
+        variante="guida"
+        messaggio="Preparo il percorso guidato…"
+      />
     )
   }
 
@@ -149,15 +142,12 @@ export function GuidedMode({
   const classiEtichettaTecnica = contrasto
     ? "text-yellow-200"
     : "text-gray-600"
-  const classiPulsantiAccessibilita = contrasto
-    ? "border-yellow-300 bg-black text-yellow-100 hover:bg-yellow-300 hover:text-black"
-    : "border-gray-300 bg-white text-gray-800 hover:bg-gray-50"
   const classiPulsanteAvanti = contrasto
     ? "bg-yellow-300 text-black hover:bg-yellow-200"
     : "bg-gray-900 text-white hover:bg-gray-800"
   const classiPulsanteIndietro = contrasto
     ? "border border-yellow-300 text-yellow-100 hover:bg-yellow-300 hover:text-black"
-    : "border border-gray-300 text-gray-800 hover:bg-gray-100"
+    : "border border-gray-300 bg-white text-gray-800 hover:bg-gray-100 disabled:bg-slate-100 disabled:text-slate-600 disabled:border-slate-300"
   const classiLinkTorna = contrasto
     ? "border-yellow-300 text-yellow-200 hover:text-yellow-100"
     : "border-blue-700 text-blue-800 hover:text-blue-900"
@@ -187,39 +177,26 @@ export function GuidedMode({
             </Link>
             <span className="text-sm font-semibold">{guida.nome}</span>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => impostaTesto(testoGrande ? "normale" : "grande")}
-              aria-pressed={testoGrande}
-              className={`inline-flex min-h-[44px] items-center gap-1.5 border px-3 py-2 text-sm font-semibold rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsantiAccessibilita}`}
-            >
-              <IconaTestoGrande size={16} aria-hidden="true" />
-              {testoGrande ? "Testo normale" : "Testo grande"}
-            </button>
-            <button
-              type="button"
-              onClick={toggleContrasto}
-              aria-pressed={contrasto}
-              className={`inline-flex min-h-[44px] items-center gap-1.5 border px-3 py-2 text-sm font-semibold rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsantiAccessibilita}`}
-            >
-              <IconaContrasto size={16} aria-hidden="true" />
-              {contrasto ? "Contrasto normale" : "Alto contrasto"}
-            </button>
-          </div>
+          <AccessibilitaBar />
         </div>
-        <div
-          className={`h-2 ${contrasto ? "bg-gray-900 border-t border-yellow-300/60" : "bg-gray-200"}`}
-          role="progressbar"
-          aria-valuenow={passo}
-          aria-valuemin={1}
-          aria-valuemax={totale}
-          aria-label="Avanzamento del percorso"
-        >
+        <div className="max-w-5xl mx-auto px-4 pb-2.5">
           <div
-            className={`h-2 transition-all ${contrasto ? "bg-yellow-300" : "bg-blue-700"}`}
-            style={{ width: `${(passo / totale) * 100}%` }}
-          />
+            className={`h-2 w-full overflow-hidden rounded-full ${
+              contrasto
+                ? "bg-gray-900 border border-yellow-300/60"
+                : "bg-gray-200"
+            }`}
+            role="progressbar"
+            aria-valuenow={passo}
+            aria-valuemin={1}
+            aria-valuemax={totale}
+            aria-label="Avanzamento del percorso"
+          >
+            <div
+              className={`h-full transition-all ${contrasto ? "bg-yellow-300" : "bg-blue-700"}`}
+              style={{ width: `${(passo / totale) * 100}%` }}
+            />
+          </div>
         </div>
       </header>
 
@@ -368,7 +345,7 @@ export function GuidedMode({
             type="button"
             onClick={() => vaiA(indice - 1)}
             disabled={indice === 0}
-            className={`inline-flex min-h-[44px] items-center gap-1.5 px-4 py-2 text-sm font-semibold disabled:opacity-40 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsanteIndietro}`}
+            className={`inline-flex min-h-[44px] items-center gap-1.5 px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${classiPulsanteIndietro}`}
           >
             <IconaArrowLeft size={16} aria-hidden="true" />
             Indietro

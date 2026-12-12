@@ -25,9 +25,9 @@ import { OriginalDocument } from "@/components/OriginalDocument"
 import { EasyText } from "@/components/EasyText"
 import { ChatPanel } from "@/components/ChatPanel"
 import { ScenarioWizard } from "@/components/ScenarioWizard"
+import { PageLoader } from "@/components/PageLoader"
 import { PiuMenu } from "@/components/PiuMenu"
 import { SiteFooter } from "@/components/SiteFooter"
-import { Skeleton } from "@/components/Skeleton"
 import { Toast } from "@/components/Toast"
 import {
   IconaArrowLeft,
@@ -119,7 +119,7 @@ const stileTabBase =
   "inline-flex min-h-[44px] items-center px-3.5 py-2 text-sm font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-600"
 
 const stileAzione =
-  "inline-flex min-h-[44px] items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-offset-2"
+  "inline-flex min-h-[44px] items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 disabled:border-slate-300 focus:outline-none focus:ring-2 focus:ring-offset-2"
 const azioneBlu = `${stileAzione} border-blue-700 bg-white text-blue-800 hover:bg-blue-50 focus:ring-blue-600`
 const azioneBluAttiva = `${stileAzione} border-blue-800 bg-blue-800 text-white hover:bg-blue-900 focus:ring-blue-600`
 const azioneScenario = `${stileAzione} border-amber-700 bg-amber-50 text-amber-950 hover:bg-amber-100 focus:ring-amber-600`
@@ -502,30 +502,10 @@ export default function ClientPage({
 
   if (loading) {
     return (
-      <main
-        id="contenuto-principale"
-        aria-busy="true"
-        className="min-h-screen bg-[#fbfcfe] px-4 py-6"
-      >
-        <p className="sr-only">Sto caricando il foglio illustrativo…</p>
-        <div
-          aria-hidden="true"
-          className="mx-auto max-w-6xl rounded-md border border-gray-200 bg-white p-5"
-        >
-          <div className="flex items-center gap-2">
-            <Skeleton className="h-2.5 w-2.5 rounded-full" />
-            <Skeleton className="h-2 w-[120px]" />
-          </div>
-          <Skeleton className="mt-3 h-3.5 w-3/5" />
-          <Skeleton className="mt-3 h-2.5 w-[90%]" />
-          <Skeleton className="mt-2 h-2.5 w-[84%]" />
-          <Skeleton className="mt-2 h-2.5 w-[55%]" />
-          <div className="mt-4 flex gap-2">
-            <Skeleton className="h-[44px] w-[110px] rounded-md" />
-            <Skeleton className="h-[44px] w-[80px] rounded-md" />
-          </div>
-        </div>
-      </main>
+      <PageLoader
+        variante="farmaco"
+        messaggio="Sto caricando il foglio illustrativo…"
+      />
     )
   }
 
@@ -698,19 +678,21 @@ export default function ClientPage({
               {chatOpen ? "Chiudi chat" : "Chat"}
             </button>
 
-            <div className="ml-auto">
-              <PiuMenu
-                semplificando={semplificando}
-                mostraRigenera={versioneFacileValida}
-                onCondividi={() => router.push(`/scheda/${farmacoId}`)}
-                onRigenera={() => {
-                  setChatOpen(false)
-                  setVista("semplice")
-                  void semplifica(true)
-                }}
-                onStampa={() => window.print()}
-              />
-            </div>
+            <span
+              aria-hidden="true"
+              className="hidden h-6 w-px bg-gray-200 mx-0.5 sm:inline-block"
+            />
+            <PiuMenu
+              semplificando={semplificando}
+              mostraRigenera={versioneFacileValida}
+              onCondividi={() => router.push(`/scheda/${farmacoId}`)}
+              onRigenera={() => {
+                setChatOpen(false)
+                setVista("semplice")
+                void semplifica(true)
+              }}
+              onStampa={() => window.print()}
+            />
           </div>
         </div>
       </header>

@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useSyncExternalStore } from "react"
+import { useState, useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
 import { SearchBar } from "@/components/SearchBar"
 import { AccessibilitaBar } from "@/components/AccessibilitaBar"
@@ -20,6 +20,7 @@ import {
   cancellaRicercheRecenti,
   getRicercheRecentiServerSnapshot,
   getRicercheRecentiSnapshot,
+  ripristinaRicercheRecenti,
   subscribeRicercheRecenti,
   type RicercaRecente,
 } from "@/lib/ricerche-recenti"
@@ -55,18 +56,35 @@ export default function Home() {
     getRicercheRecentiSnapshot,
     getRicercheRecentiServerSnapshot
   )
+  const [ricercheCancellate, setRicercheCancellate] = useState<
+    RicercaRecente[] | null
+  >(null)
 
   const apriFarmaco = (id: string, nome?: string) => {
     const etichetta =
       nome?.trim() || FARMACI_COMUNI.find((farmaco) => farmaco.id === id)?.nome
     if (etichetta) {
+      setRicercheCancellate(null)
       aggiungiRicercaRecente({ id, nome: etichetta })
     }
     router.push(`/farmaco/${id}`)
   }
 
   const ricordaRicerca = (ricerca: RicercaRecente) => {
+    setRicercheCancellate(null)
     aggiungiRicercaRecente(ricerca)
+  }
+
+  const gestisciCancellaRecenti = () => {
+    if (ricercheRecenti.length === 0) return
+    setRicercheCancellate(ricercheRecenti)
+    cancellaRicercheRecenti()
+  }
+
+  const annullaCancellazioneRecenti = () => {
+    if (!ricercheCancellate || ricercheCancellate.length === 0) return
+    ripristinaRicercheRecenti(ricercheCancellate)
+    setRicercheCancellate(null)
   }
 
   return (
@@ -189,7 +207,7 @@ export default function Home() {
             <span className="text-slate-600">(solo sul tuo dispositivo)</span>
             <button
               type="button"
-              onClick={cancellaRicercheRecenti}
+              onClick={gestisciCancellaRecenti}
               aria-label="Cancella le ricerche recenti"
               title="Cancella le ricerche recenti"
               className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-gray-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -198,6 +216,33 @@ export default function Home() {
             </button>
           </section>
         )}
+
+        {ricercheRecenti.length === 0 &&
+          ricercheCancellate &&
+          ricercheCancellate.length > 0 && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mt-5 flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm text-slate-800"
+            >
+              <span>Ricerche recenti rimosse da questo dispositivo.</span>
+              <button
+                type="button"
+                onClick={annullaCancellazioneRecenti}
+                className="inline-flex min-h-[44px] items-center rounded-md border border-blue-700 bg-white px-3 py-1.5 text-sm font-semibold text-blue-800 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                onClick={() => setRicercheCancellate(null)}
+                aria-label="Chiudi avviso ricerche rimosse"
+                className="inline-flex min-h-[44px] items-center rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                Chiudi
+              </button>
+            </div>
+          )}
 
         <ul className="mt-8 grid grid-cols-1 sm:grid-cols-3 border-t border-gray-200 divide-y sm:divide-y-0 sm:divide-x divide-gray-200">
           {FUNZIONI.map((funzione) => {

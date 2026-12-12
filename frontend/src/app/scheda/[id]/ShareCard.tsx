@@ -6,6 +6,7 @@ import QRCode from "qrcode"
 import { api, type SchedaResponse } from "@/lib/api"
 import { formattaTestoLeggibile } from "@/lib/format"
 import { AccessibilitaBar } from "@/components/AccessibilitaBar"
+import { PageLoader } from "@/components/PageLoader"
 import { SiteFooter } from "@/components/SiteFooter"
 
 function subscribeNoop() {
@@ -162,13 +163,10 @@ export function ShareCard({
 
   if (loading) {
     return (
-      <main
-        id="contenuto-principale"
-        className="min-h-screen flex flex-col items-center justify-center p-8"
-      >
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-700 mb-4" />
-        <p className="text-gray-800">Preparo la scheda...</p>
-      </main>
+      <PageLoader
+        variante="scheda"
+        messaggio="Preparo la scheda…"
+      />
     )
   }
 

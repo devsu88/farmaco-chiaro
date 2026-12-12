@@ -74,6 +74,17 @@ export function cancellaRicercheRecenti(): void {
   }
 }
 
+export function ripristinaRicercheRecenti(voci: RicercaRecente[]): void {
+  const valide = voci.filter(validaRicerca).slice(0, MAX_RICERCHE)
+  if (valide.length === 0) return
+  try {
+    localStorage.setItem(CHIAVE, JSON.stringify(valide))
+    notifica()
+  } catch {
+    // storage non disponibile
+  }
+}
+
 export function subscribeRicercheRecenti(callback: () => void): () => void {
   window.addEventListener("storage", callback)
   window.addEventListener(EVENTO, callback)

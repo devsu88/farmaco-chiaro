@@ -11,11 +11,20 @@ import {
 import { ScenarioWizard } from "../ScenarioWizard"
 import { PiuMenu } from "../PiuMenu"
 import { AudioControls } from "../AudioControls"
+import { OriginalDocument } from "../OriginalDocument"
+import { AccessibilitaBar } from "../AccessibilitaBar"
+import { PageLoader } from "../PageLoader"
+import Home from "@/app/page"
 import { GuidedMode } from "@/app/farmaco/[id]/guida/GuidedMode"
 import { ShareCard } from "@/app/scheda/[id]/ShareCard"
 import { InterazioniClient } from "@/app/interazioni/InterazioniClient"
 import { api, type GuidaResponse, type SchedaResponse } from "@/lib/api"
-import { formattaTestoLeggibile, formattaTitoloFonte } from "@/lib/format"
+import {
+  analizzaContenutoDocumento,
+  formattaTestoLeggibile,
+  formattaTitoloFonte,
+} from "@/lib/format"
+import { aggiungiRicercaRecente } from "@/lib/ricerche-recenti"
 
 let mockSearchParams = new URLSearchParams()
 const mockRouterReplace = vi.fn()
@@ -932,5 +941,170 @@ describe("Wave 3 utility e controlli (format, PiuMenu, AudioControls)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Velocità audio 1x/i }))
     expect(onChangeRate).toHaveBeenCalledWith(1.15)
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42")
+  })
+})
+
+describe("Wave 4 grafica, tabelle accessibili e rifinitura a11y", () => {
+  it("OriginalDocument rende tabelle pediatriche come HTML <table> senza doppio scroll e preserva HighlightSpan", () => {
+    const testoConTabella = [
+      "Posologia per peso:",
+      "",
+      "| PESO | ETÀ | DOSE |",
+      "| --- | --- | --- |",
+      "| 21-25 kg | 6,5-8 anni | ½ compressa ogni 4 ore |",
+      "",
+      "Non      superare     le     6 somministrazioni.",
+      "26-40 kg — 8-11 anni — 1 compressa ogni 6 ore",
+    ].join("\n")
+
+    const segmenti = analizzaContenutoDocumento(testoConTabella)
+    expect(segmenti.filter((s) => s.tipo === "tabella")).toHaveLength(2)
+    expect(
+      segmenti.some(
+        (s) => s.tipo === "testo" && s.contenuto.includes("Non      superare")
+      )
+    ).toBe(true)
+
+    const { container } = render(
+      <OriginalDocument
+        documento={{
+          farmaco_id: "012745_03",
+          documento: "Foglio illustrativo TACHIPIRINA 500",
+          sezioni: [
+            {
+              titolo: "3. Come usare Tachipirina",
+              blocchi: [
+                {
+                  blocco_id: "012745_03_3_00",
+                  paragrafo: "3. Come usare Tachipirina",
+                  testo: testoConTabella,
+                },
+              ],
+            },
+          ],
+        }}
+        fonte={{
+          blocco_id: "012745_03_3_00",
+          documento: "Foglio illustrativo TACHIPIRINA 500",
+          sezione: "3. Come usare Tachipirina",
+          paragrafo: "3. Come usare Tachipirina",
+          testo_evidenziato: "½ compressa ogni 4 ore",
+          verificata: true,
+        }}
+      />
+    )
+
+    const docSection = screen.getByLabelText("Foglio illustrativo originale")
+    expect(docSection.className).not.toContain("max-h-[70vh]")
+    expect(docSection.className).not.toContain("overflow-y-auto")
+
+    const tables = screen.getAllByRole("table")
+    expect(tables).toHaveLength(2)
+    expect(screen.getByRole("columnheader", { name: "PESO" })).toBeInTheDocument()
+    expect(screen.getByRole("cell", { name: "21-25 kg" })).toBeInTheDocument()
+    expect(screen.getByRole("cell", { name: "26-40 kg" })).toBeInTheDocument()
+    expect(container.querySelector("mark")?.textContent).toBe(
+      "½ compressa ogni 4 ore"
+    )
+  })
+
+  it("AccessibilitaBar mostra i livelli espliciti 100% -> 112% -> 125% e disabilita agli estremi", () => {
+    render(<AccessibilitaBar />)
+    const btnMeno = screen.getByRole("button", { name: "Riduci dimensione testo" })
+    const btnPiu = screen.getByRole("button", { name: "Aumenta dimensione testo" })
+
+    expect(screen.getByText("100%")).toBeInTheDocument()
+    expect(btnMeno).toBeDisabled()
+    expect(btnPiu).toBeEnabled()
+
+    fireEvent.click(btnPiu)
+    expect(screen.getByText("112%")).toBeInTheDocument()
+    expect(document.documentElement.dataset.fcFont).toBe("grande")
+    expect(btnMeno).toBeEnabled()
+
+    fireEvent.click(btnPiu)
+    expect(screen.getByText("125%")).toBeInTheDocument()
+    expect(document.documentElement.dataset.fcFont).toBe("molto-grande")
+    expect(btnPiu).toBeDisabled()
+
+    fireEvent.click(btnMeno)
+    expect(screen.getByText("112%")).toBeInTheDocument()
+  })
+
+  it("GuidedMode usa AccessibilitaBar coerente (A-/100%/A+) e centra la progress bar in max-w-5xl", () => {
+    render(
+      <GuidedMode
+        farmacoId="012745_01"
+        initialGuida={{
+          farmaco_id: "012745_01",
+          nome: "Tachipirina 1000 mg",
+          principio_attivo: "Paracetamolo",
+          documento: "Foglio illustrativo Tachipirina",
+          schermate: [
+            {
+              id: "cosa_serve",
+              titolo: "Cos'è e a cosa serve",
+              icona: "info",
+              descrizione: "A cosa serve",
+              testi: ["Indicato per febbre e dolore."],
+              fonti: [],
+            },
+          ],
+          riepilogo: ["Usa secondo foglio."],
+          disclaimer: "Non sostituisce il medico o il farmacista.",
+        }}
+      />
+    )
+
+    expect(screen.queryByRole("button", { name: "Testo grande" })).not.toBeInTheDocument()
+    expect(screen.getByText("100%")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Aumenta dimensione testo" })
+    ).toBeInTheDocument()
+
+    const progress = screen.getByRole("progressbar", {
+      name: "Avanzamento del percorso",
+    })
+    expect(progress.parentElement?.className).toContain("max-w-5xl")
+  })
+
+  it("Home offre Annulla dopo la cancellazione delle ricerche recenti e le ripristina", () => {
+    aggiungiRicercaRecente({
+      id: "012745_03",
+      nome: "TACHIPIRINA 500 mg compresse",
+    })
+
+    render(<Home />)
+    expect(
+      screen.getByRole("link", { name: "TACHIPIRINA 500 mg compresse" })
+    ).toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Cancella le ricerche recenti" })
+    )
+    expect(
+      screen.queryByRole("link", { name: "TACHIPIRINA 500 mg compresse" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/Ricerche recenti rimosse da questo dispositivo/i)
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Annulla" }))
+    expect(
+      screen.getByRole("link", { name: "TACHIPIRINA 500 mg compresse" })
+    ).toBeInTheDocument()
+  })
+
+  it("PageLoader mostra skeleton .fc-skeleton e stato accessibile role=status", () => {
+    const { container } = render(
+      <PageLoader
+        variante="farmaco"
+        messaggio="Sto caricando il foglio illustrativo…"
+      />
+    )
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Sto caricando il foglio illustrativo…"
+    )
+    expect(container.querySelectorAll(".fc-skeleton").length).toBeGreaterThan(3)
   })
 })

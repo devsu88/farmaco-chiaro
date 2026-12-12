@@ -22,11 +22,23 @@ export function PiuMenu({
   onStampa,
 }: PiuMenuProps) {
   const [aperto, setAperto] = useState(false)
+  const [allineaDestra, setAllineaDestra] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
   const chiudi = useCallback(() => setAperto(false), [])
+
+  const toggleMenu = () => {
+    const prossimo = !aperto
+    if (prossimo && triggerRef.current && typeof window !== "undefined") {
+      const rect = triggerRef.current.getBoundingClientRect()
+      setAllineaDestra(
+        rect.left + 264 > window.innerWidth && rect.right >= 264
+      )
+    }
+    setAperto(prossimo)
+  }
 
   useEffect(() => {
     if (!aperto) return
@@ -103,13 +115,14 @@ export function PiuMenu({
       <button
         ref={triggerRef}
         type="button"
-        onClick={() => setAperto((prev) => !prev)}
+        onClick={toggleMenu}
         aria-label="Altre funzioni"
         aria-haspopup="menu"
         aria-expanded={aperto}
-        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-600"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-gray-50 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-600"
       >
         <IconaMore size={18} />
+        <span className="hidden sm:inline">Altro</span>
       </button>
 
       {aperto && (
@@ -118,7 +131,9 @@ export function PiuMenu({
           role="menu"
           aria-label="Altre funzioni"
           onKeyDown={onKeyDownMenu}
-          className="absolute right-0 z-30 mt-2 w-64 rounded-md border border-gray-200 bg-white py-1 shadow-md"
+          className={`absolute ${
+            allineaDestra ? "right-0" : "left-0"
+          } z-30 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-md border border-gray-200 bg-white py-1 shadow-md`}
         >
           <button
             type="button"
