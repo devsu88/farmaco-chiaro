@@ -8,3 +8,4 @@
 6. **FC-07**: aggiornare `backend/services/scenari.py`, `backend/services/interazioni.py`, `frontend/src/lib/format.ts`, `frontend/src/app/interazioni/InterazioniClient.tsx`.
 7. **FC-08**: aggiornare `frontend/src/app/farmaco/[id]/guida/GuidedMode.tsx`.
 8. **Test & Verifiche**: aggiornare/estendere `backend/tests/test_simplify_service.py`, `backend/tests/test_interazioni.py`, `frontend/src/lib/backend.test.ts`, `frontend/src/components/__tests__/components.test.tsx`; eseguire `make check`, prova live LLM per FC-01 e verifica Playwright completa (desktop, mobile ~390px, alto contrasto, 125%, tastiera, stampa/PDF, audit ARIA).
+9. **FC-10**: aggiornare `frontend/src/app/globals.css` con token e regole `@media screen` per l'alto contrasto su `*:not(mark)`, `.bg-blue-50\/70`, `blockquote`, `code`, opzioni `[role="listbox"] [role="option"]`, hover, focus-visible e stati disabilitati; aggiungere test in `components.test.tsx`.

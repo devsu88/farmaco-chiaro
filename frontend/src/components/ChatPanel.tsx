@@ -441,7 +441,7 @@ export function ChatPanel({
             aria-label="Domanda sul farmaco"
             aria-describedby="chat-limite-caratteri"
             maxLength={MAX_MESSAGGIO}
-            className="flex-1 min-h-[44px] px-3 py-2 text-base border border-gray-300 rounded-lg placeholder:text-slate-600 focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none"
+            className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-base border border-gray-300 rounded-lg placeholder:text-slate-600 focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none"
             disabled={loading}
           />
           <button
