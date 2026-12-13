@@ -221,6 +221,7 @@ export default function ClientPage({
   const fonteEvidenziataRef = useRef<FonteCitata | null>(null)
   const fonteParamRef = useRef<string | null>(fonteParam)
   const chatDrawerRef = useRef<HTMLDivElement>(null)
+  const chatToggleRef = useRef<HTMLButtonElement>(null)
   const chatSaltatoAFonteRef = useRef(false)
   const statoRipristinatoPerRef = useRef<string | null>(null)
   const headerRef = useRef<HTMLElement>(null)
@@ -298,7 +299,12 @@ export default function ClientPage({
 
   const chiudiChat = useCallback(() => {
     setChatOpen(false)
-  }, [])
+    if (isDesktop && !chatSaltatoAFonteRef.current) {
+      window.requestAnimationFrame(() => {
+        chatToggleRef.current?.focus({ preventScroll: true })
+      })
+    }
+  }, [isDesktop])
 
   useEffect(() => {
     if (chatOpen) {
@@ -366,7 +372,8 @@ export default function ClientPage({
     [farmacoId, impostaFonte]
   )
 
-  // Ripristina stato vista/banner/scroll salvato in sessione quando si torna da guida o scheda.
+  // Ripristina solo la vista tab mobile salvata in sessione quando si torna da guida o scheda.
+  // Lo stato "Fonte citata" resta effimero (guidato da ?fonte= o click utente) per evitare banner orfani al reload.
   useEffect(() => {
     if (fonteParamRef.current) {
       statoRipristinatoPerRef.current = farmacoId
@@ -377,34 +384,20 @@ export default function ClientPage({
       statoRipristinatoPerRef.current = farmacoId
       return
     }
-    let frameScroll = 0
     const frame = window.requestAnimationFrame(() => {
       setVista(salvato.vista)
-      if (salvato.fonteEvidenziata) {
-        impostaFonte(salvato.fonteEvidenziata)
-      }
       statoRipristinatoPerRef.current = farmacoId
-      if (salvato.scrollY > 0) {
-        frameScroll = window.requestAnimationFrame(() => {
-          window.scrollTo({ top: salvato.scrollY, behavior: "auto" })
-        })
-      }
     })
     return () => {
       window.cancelAnimationFrame(frame)
-      if (frameScroll) window.cancelAnimationFrame(frameScroll)
     }
-  }, [farmacoId, impostaFonte])
+  }, [farmacoId])
 
-  // Salva stato vista/banner/scroll durante la permanenza e allo smontaggio.
+  // Salva vista tab mobile durante la permanenza e allo smontaggio.
   useEffect(() => {
     const salva = () => {
       if (statoRipristinatoPerRef.current !== farmacoId) return
-      salvaStatoPaginaFarmaco(farmacoId, {
-        vista,
-        fonteEvidenziata: fonteEvidenziataRef.current,
-        scrollY: typeof window !== "undefined" ? Math.round(window.scrollY) : 0,
-      })
+      salvaStatoPaginaFarmaco(farmacoId, { vista })
     }
     salva()
     window.addEventListener("pagehide", salva)
@@ -412,7 +405,7 @@ export default function ClientPage({
       salva()
       window.removeEventListener("pagehide", salva)
     }
-  }, [farmacoId, vista, fonteEvidenziata])
+  }, [farmacoId, vista])
 
   useEffect(() => {
     let cancelled = false
@@ -574,12 +567,12 @@ export default function ClientPage({
 
   return (
     <div
-      className="min-h-screen bg-[#fbfcfe]"
+      className="min-h-screen bg-[#fbfcfe] overflow-x-clip"
       style={{ "--fc-header-h": `${headerHeight}px` } as CSSProperties}
     >
       <header
         ref={headerRef}
-        className="sticky top-0 z-20 border-b border-gray-200 bg-white"
+        className="sticky top-0 z-20 border-b border-gray-200 bg-white print:static"
       >
         <div className="mx-auto max-w-6xl px-4 py-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -587,7 +580,7 @@ export default function ClientPage({
               <Link
                 href="/"
                 aria-label="Torna alla home"
-                className="-ml-1.5 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-slate-700 transition-colors hover:bg-gray-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="-ml-1.5 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-slate-700 transition-colors hover:bg-gray-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 print:hidden"
               >
                 <IconaArrowLeft size={20} />
               </Link>
@@ -603,7 +596,7 @@ export default function ClientPage({
             <AccessibilitaBar compatta />
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2 print:hidden">
             <div
               role="tablist"
               aria-label="Vista del foglio illustrativo"
@@ -669,13 +662,15 @@ export default function ClientPage({
             </Link>
 
             <button
+              ref={chatToggleRef}
               type="button"
-              aria-pressed={chatOpen}
+              aria-expanded={chatOpen}
+              aria-controls="pannello-chat"
               onClick={() => setChatOpen((prev) => !prev)}
               className={chatOpen ? azioneBluAttiva : azioneBlu}
             >
               <IconaMessage size={16} />
-              {chatOpen ? "Chiudi chat" : "Chat"}
+              {chatOpen ? "Nascondi chat" : "Chat"}
             </button>
 
             <span
@@ -701,10 +696,12 @@ export default function ClientPage({
         id="contenuto-principale"
         className="mx-auto max-w-6xl px-4 py-6"
       >
-        <FormulazioniSwitcher
-          formulazioni={farmaco.formulazioni ?? []}
-          nomeFarmaco={farmaco.nome}
-        />
+        <div className="print:hidden">
+          <FormulazioniSwitcher
+            formulazioni={farmaco.formulazioni ?? []}
+            nomeFarmaco={farmaco.nome}
+          />
+        </div>
 
         {!semplificando && simplifyError && (
           <div
@@ -715,13 +712,13 @@ export default function ClientPage({
           </div>
         )}
 
-        <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
-          <div className="min-w-0">
+        <div className="lg:grid lg:grid-cols-[minmax(0,11fr)_minmax(0,13fr)] lg:items-start lg:gap-6 print:block print:space-y-6">
+          <div className="min-w-0 lg:sticky lg:top-[calc(var(--fc-header-h,152px)+12px)] print:static">
             <div
               id="pannello-semplice"
               role={!isDesktop ? "tabpanel" : undefined}
               aria-labelledby={!isDesktop ? "tab-semplice" : undefined}
-              className={`space-y-4 ${mostraPannelloSemplice}`}
+              className={`space-y-4 lg:max-h-[calc(100vh-var(--fc-header-h,152px)-24px)] lg:overflow-y-auto lg:pr-1 print:block print:max-h-none print:overflow-visible ${mostraPannelloSemplice}`}
             >
               {semplificando && (
                 <div className="bg-white border border-green-200 rounded-lg p-8 flex flex-col items-center justify-center min-h-[200px]">
@@ -752,7 +749,7 @@ export default function ClientPage({
                     errore={versioneFacile.errore}
                   />
 
-                  <div className="border border-gray-200 border-l-4 border-l-blue-700 bg-white p-4 rounded-r-lg">
+                  <div className="border border-gray-200 border-l-4 border-l-blue-700 bg-white p-4 rounded-r-lg print:hidden">
                     <p className="text-sm text-slate-700 leading-relaxed">
                       Qui trovi solo l&apos;essenziale. Per un dettaglio o un
                       dubbio specifico, approfondisci con la chat citata.
@@ -768,7 +765,7 @@ export default function ClientPage({
                     </button>
                   </div>
 
-                  <div className="border-t border-gray-200 pt-4 space-y-2">
+                  <div className="border-t border-gray-200 pt-4 space-y-2 print:hidden">
                     {versioneFacile.cached && (
                       <p className="text-sm text-slate-600">
                         Versione già disponibile, caricata dalla cache.
@@ -846,8 +843,8 @@ export default function ClientPage({
               className={
                 chatOpen
                   ? isDesktop
-                    ? "block"
-                    : "fixed inset-y-0 right-0 z-30 flex h-dvh w-full max-w-md flex-col overflow-hidden border-l border-gray-200 bg-white shadow-xl [&>section]:h-full [&>section]:rounded-none [&>section]:border-0 [&>section]:shadow-none"
+                    ? "block print:hidden"
+                    : "fixed inset-y-0 right-0 z-30 flex h-dvh w-full max-w-md flex-col overflow-hidden border-l border-gray-200 bg-white shadow-xl [&>section]:h-full [&>section]:rounded-none [&>section]:border-0 [&>section]:shadow-none print:hidden"
                   : "hidden"
               }
             >
@@ -864,7 +861,7 @@ export default function ClientPage({
             id="pannello-originale"
             role={!isDesktop ? "tabpanel" : undefined}
             aria-labelledby={!isDesktop ? "tab-originale" : undefined}
-            className={`min-w-0 lg:sticky lg:top-[calc(var(--fc-header-h,152px)+12px)] ${
+            className={`min-w-0 print:block ${
               vista === "originale" ? "block" : "hidden lg:block"
             }`}
           >
@@ -890,11 +887,13 @@ export default function ClientPage({
       />
 
       {toast && (
-        <Toast
-          key={toast}
-          messaggio={toast}
-          onChiuso={() => setToast(null)}
-        />
+        <div className="print:hidden">
+          <Toast
+            key={toast}
+            messaggio={toast}
+            onChiuso={() => setToast(null)}
+          />
+        </div>
       )}
     </div>
   )

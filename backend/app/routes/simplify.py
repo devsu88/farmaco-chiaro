@@ -12,6 +12,7 @@ from services import cache
 from services.simplify import (
     fallback,
     pulisci_testo,
+    risultato_verificato_per_cache,
     semplifica,
     testo_da_documento,
 )
@@ -61,10 +62,8 @@ def simplify(req: SimplifyRequest, request: Request) -> dict:
         cached = cache.leggi_semplificazione(
             testo, SIMPLIFY_MODEL, contesto=nome_farmaco
         )
-        if (
-            cached is not None
-            and not cached.get("errore")
-            and cached.get("versione_facile")
+        if cached is not None and risultato_verificato_per_cache(
+            testo, cached, nome_farmaco=nome_farmaco
         ):
             log_event(
                 request,

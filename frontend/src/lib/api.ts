@@ -319,7 +319,17 @@ export const api = {
     let buffer = ""
     let finalResponse: ChatResponse | null = null
 
+    const onAbort = () => {
+      void reader.cancel().catch(() => {})
+    }
+    if (signal?.aborted) {
+      onAbort()
+      throw new DOMException("Aborted", "AbortError")
+    }
+    signal?.addEventListener("abort", onAbort, { once: true })
+
     const handleBlock = (block: string) => {
+      if (signal?.aborted) return
       const parsed = parseSseBlock(block)
       if (!parsed || typeof parsed.data !== "object" || parsed.data === null) {
         return
@@ -347,25 +357,41 @@ export const api = {
 
     try {
       while (true) {
+        if (signal?.aborted) {
+          throw new DOMException("Aborted", "AbortError")
+        }
         const { done, value } = await reader.read()
+        if (signal?.aborted) {
+          throw new DOMException("Aborted", "AbortError")
+        }
         if (done) break
         buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n")
         let sep = buffer.indexOf("\n\n")
         while (sep !== -1) {
+          if (signal?.aborted) {
+            throw new DOMException("Aborted", "AbortError")
+          }
           const block = buffer.slice(0, sep)
           buffer = buffer.slice(sep + 2)
           handleBlock(block)
           sep = buffer.indexOf("\n\n")
         }
       }
+      if (signal?.aborted) {
+        throw new DOMException("Aborted", "AbortError")
+      }
       buffer += decoder.decode().replace(/\r\n/g, "\n")
       if (buffer.trim()) {
         handleBlock(buffer)
       }
     } finally {
+      signal?.removeEventListener("abort", onAbort)
       reader.releaseLock()
     }
 
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError")
+    }
     if (!finalResponse) {
       throw new Error("Risposta incompleta dal servizio chat. Riprova tra poco.")
     }

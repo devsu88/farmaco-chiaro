@@ -9,7 +9,7 @@ import {
   type InterazioniResponse,
   type SearchResult,
 } from "@/lib/api"
-import { formattaTitoloFonte } from "@/lib/format"
+import { formattaEstrattoInterazione, formattaTitoloFonte } from "@/lib/format"
 import { AccessibilitaBar } from "@/components/AccessibilitaBar"
 import { AudioControls } from "@/components/AudioControls"
 import { SearchBar } from "@/components/SearchBar"
@@ -673,7 +673,9 @@ export function InterazioniClient() {
                                 className="rounded-lg bg-gray-50 border-l-4 border-blue-700 p-3.5"
                               >
                                 <blockquote className="text-sm text-slate-900 leading-relaxed whitespace-pre-line">
-                                  {fonte.testo_evidenziato}
+                                  {formattaEstrattoInterazione(
+                                    fonte.testo_evidenziato
+                                  )}
                                 </blockquote>
                                 {targetId && (
                                   <Link
@@ -756,7 +758,7 @@ export function InterazioniClient() {
                         </p>
 
                         <blockquote className="mt-3 rounded-r-lg border-l-4 border-blue-700 bg-gray-50 p-3.5 text-sm text-slate-900 leading-relaxed whitespace-pre-line">
-                          {item.estratto}
+                          {formattaEstrattoInterazione(item.estratto)}
                         </blockquote>
 
                         <div className="mt-2">

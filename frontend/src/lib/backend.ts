@@ -263,6 +263,17 @@ export async function proxyStream(
       })
     }
 
+    if (request?.signal && res.body) {
+      const onAbort = () => {
+        void res.body?.cancel().catch(() => {})
+      }
+      if (request.signal.aborted) {
+        onAbort()
+      } else {
+        request.signal.addEventListener("abort", onAbort, { once: true })
+      }
+    }
+
     const headers = passthroughHeaders(res, "text/event-stream; charset=utf-8")
     headers["cache-control"] = "no-store, no-transform"
     headers["x-accel-buffering"] = "no"

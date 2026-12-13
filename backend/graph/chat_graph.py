@@ -524,8 +524,10 @@ def _genera_stream(
 
     if hasattr(llm, "stream"):
         raw_parts: list[str] = []
+        stream_iter = None
         try:
-            for chunk in llm.stream(messages):
+            stream_iter = llm.stream(messages)
+            for chunk in stream_iter:
                 usage = merge_usage(usage, usage_from_message(chunk))
                 frag = _estrai_testo_chunk(chunk)
                 if not frag:
@@ -537,6 +539,10 @@ def _genera_stream(
         except Exception as exc:
             logger.exception("Errore nello streaming della risposta")
             raise ChatProviderError("Errore nella generazione della risposta") from exc
+        finally:
+            close_fn = getattr(stream_iter, "close", None)
+            if callable(close_fn):
+                close_fn()
         contenuto = "".join(raw_parts).strip()
     else:
         try:

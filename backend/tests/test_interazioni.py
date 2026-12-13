@@ -152,3 +152,21 @@ def test_endpoint_http_interazioni_e_validazioni():
         client.post("/api/interazioni", json={"farmaco_ids": ["012745_01", "999999_99"]}).status_code
         == 404
     )
+
+
+def test_estratti_doppione_tachipirina_efferalgan_non_troncati_a_meta_frase():
+    res = controlla_interazioni(["012745_01", "026608_01"])
+    fonti = res["doppioni"][0]["fonti"]
+    assert len(fonti) >= 2
+    for fonte in fonti:
+        estratto = fonte["testo_evidenziato"].strip()
+        assert not estratto.endswith("(ad es.")
+        assert not estratto.endswith("ad es.")
+        assert "warfarin" not in estratto.lower()
+        assert "svuotamento dello stomaco" not in estratto.lower()
+    _verifica_fonti_ancorate(res)
+
+    # Non-regressione su Tachipirina 500 + Moment 200
+    res_ctrl = controlla_interazioni(["012745_03", "025669_01"])
+    assert res_ctrl["stato"] == "nessuna_menzione_trovata"
+    _verifica_fonti_ancorate(res_ctrl)

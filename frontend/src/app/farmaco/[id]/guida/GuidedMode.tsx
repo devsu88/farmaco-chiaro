@@ -306,7 +306,7 @@ export function GuidedMode({
               </h1>
               <ul className={`${classiTesto} space-y-3 list-disc pl-6`}>
                 {guida.riepilogo.map((frase, i) => (
-                  <li key={`${i}-${frase}`}>{frase}</li>
+                  <li key={`${i}-${frase}`}>{formattaTestoLeggibile(frase)}</li>
                 ))}
               </ul>
 

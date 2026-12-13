@@ -12,6 +12,7 @@ import {
   fetchGuidaServer,
   fetchSchedaServer,
 } from "./server-api"
+import { api } from "./api"
 
 describe("backend proxy helpers", () => {
   afterEach(() => {
@@ -210,6 +211,46 @@ describe("backend proxy helpers", () => {
       expect(urls[1]).toMatch(/\/api\/farmaci\/012745_01\/documento$/)
       expect(urls[2]).toMatch(/\/api\/farmaci\/012745_01\/guida$/)
       expect(urls[3]).toMatch(/\/api\/farmaci\/012745_01\/scheda$/)
+    })
+  })
+
+  describe("api.chatStream abort reale", () => {
+    it("cancella davvero il ReadableStream su AbortSignal e ignora eventi tardivi", async () => {
+      let cancelled = false
+      const encoder = new TextEncoder()
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode('event: delta\ndata: {"testo":"Inizio "}\n\n')
+          )
+        },
+        cancel() {
+          cancelled = true
+        },
+      })
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        })
+      )
+
+      const ac = new AbortController()
+      const deltas: string[] = []
+      const promise = api.chatStream(
+        { farmaco_id: "012745_01", messaggio: "Dose?", storico: [] },
+        {
+          onDelta: (t) => {
+            deltas.push(t)
+            ac.abort()
+          },
+        },
+        ac.signal
+      )
+
+      await expect(promise).rejects.toMatchObject({ name: "AbortError" })
+      expect(cancelled).toBe(true)
+      expect(deltas).toEqual(["Inizio "])
     })
   })
 })

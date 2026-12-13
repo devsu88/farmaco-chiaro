@@ -108,6 +108,12 @@ def _inizio_estratto(testo: str, posizione: int, max_indietro: int = 120) -> int
     return inizio
 
 
+_ABBR_INTERNA_RE = re.compile(
+    r"(?:\bes|\becc|\bpag|\bmin|\bmax|\bdott|\bdr|\bsig|\bn|\bu\.i)\.$",
+    re.IGNORECASE,
+)
+
+
 def _estratto_ancorato(
     testo: str,
     ancore: list[str],
@@ -129,17 +135,39 @@ def _estratto_ancorato(
             max_caratteri=max_caratteri,
         )
 
-    posizione, _, ancora_trovata = trovata
+    posizione, fine_ancora, ancora_trovata = trovata
     inizio = _inizio_estratto(testo, posizione)
     fine = min(len(testo), inizio + max_caratteri)
     if fine < len(testo):
-        for separatore in (". ", "\n", "; "):
-            confine_fine = testo.rfind(separatore, posizione, fine)
-            if confine_fine != -1:
-                fine = confine_fine + len(separatore)
+        confine_trovato = -1
+        for separatore in ("\n\n", ". ", "\n", "; "):
+            cerca_da = fine
+            while cerca_da > fine_ancora:
+                pos = testo.rfind(separatore, fine_ancora, cerca_da)
+                if pos == -1:
+                    break
+                if separatore == ". ":
+                    prefisso = testo[max(0, pos - 12) : pos + 1]
+                    if _ABBR_INTERNA_RE.search(prefisso):
+                        cerca_da = pos
+                        continue
+                confine_trovato = pos + (1 if separatore == ". " else 0)
                 break
+            if confine_trovato != -1:
+                break
+        if confine_trovato != -1:
+            fine = confine_trovato
+        else:
+            spazio = testo.rfind(" ", fine_ancora, fine)
+            if spazio > fine_ancora:
+                fine = spazio
 
     estratto = testo[inizio:fine].strip()
+    # Se un taglio ha lasciato una parentesi aperta non chiusa (es. "(ad"), arretra prima della "("
+    if estratto.count("(") > estratto.count(")"):
+        pos_aperta = estratto.rfind("(")
+        if pos_aperta > 0 and pos_aperta > (posizione - inizio):
+            estratto = estratto[:pos_aperta].rstrip(" ,;:-")
     estratto_normalizzato = re.sub(r"\s+", " ", estratto.lower())
     if ancora_trovata.lower() not in estratto_normalizzato:
         return finestra_frasi(

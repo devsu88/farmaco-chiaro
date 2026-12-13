@@ -321,8 +321,27 @@ def _termini_target(farmaco: Farmaco) -> list[tuple[str, str]]:
     return candidati
 
 
+def _estrai_voce_elenco(testo: str, ancora: str, max_caratteri: int = 650) -> str | None:
+    """Se il primo riscontro dell'ancora cade dentro una voce di elenco a punti, estrae l'intera voce."""
+    voci = [v.strip() for v in re.split(r"\n+(?=\s*[-•*]\s+)", testo) if v.strip()]
+    if len(voci) < 2:
+        return None
+    for voce in voci:
+        if not _trova_ancora(voce, [ancora]):
+            continue
+        if voce.lstrip().startswith(("-", "•", "*")) and len(voce) <= max_caratteri:
+            return voce
+        return None
+    return None
+
+
 def _estrai_citazione_blocco(blocco: dict[str, Any], ancora: str, max_caratteri: int = 450) -> dict[str, Any]:
-    estratto = _estratto_ancorato(blocco["testo"], [ancora], max_caratteri=max_caratteri)
+    voce_elenco = _estrai_voce_elenco(blocco["testo"], ancora, max_caratteri=max(max_caratteri, 650))
+    estratto = (
+        voce_elenco
+        if voce_elenco is not None
+        else _estratto_ancorato(blocco["testo"], [ancora], max_caratteri=max_caratteri)
+    )
     return {
         "blocco_id": blocco["blocco_id"],
         "documento": blocco["documento"],

@@ -106,11 +106,11 @@ export function OriginalDocument({
     <section
       ref={containerRef}
       aria-label="Foglio illustrativo originale"
-      className="bg-gray-50 border border-gray-200 rounded-lg"
+      className="max-w-full bg-gray-50 border border-gray-200 rounded-lg"
     >
       <div
         ref={stickyHeaderRef}
-        className="sticky top-[var(--fc-header-h,152px)] z-10 bg-gray-50 px-4 pt-4 pb-3 border-b border-gray-200 rounded-t-lg"
+        className="sticky top-[var(--fc-header-h,152px)] z-10 bg-gray-50 px-4 pt-4 pb-3 border-b border-gray-200 rounded-t-lg print:static print:bg-white"
       >
         <div className="flex items-center gap-2">
           <span aria-hidden="true" className="w-2 h-2 rounded-full bg-gray-500" />
@@ -157,53 +157,102 @@ export function OriginalDocument({
                     attivo ? "fc-flash bg-yellow-50 ring-1 ring-yellow-300" : ""
                   }`}
                 >
-                  {segmenti.map((seg, idx) =>
-                    seg.tipo === "testo" ? (
-                      <div key={idx} className="whitespace-pre-line">
-                        {renderTesto(seg.contenuto)}
-                      </div>
-                    ) : (
-                      <div
-                        key={idx}
-                        className="my-2 overflow-x-auto rounded-md border border-gray-300 bg-white"
-                      >
-                        <table className="w-full border-collapse text-left text-sm leading-snug">
-                          {seg.intestazione && (
-                            <thead>
-                              <tr className="border-b border-gray-300 bg-slate-100">
-                                {seg.intestazione.map((cella, colIdx) => (
-                                  <th
-                                    key={colIdx}
-                                    scope="col"
-                                    className="border-r border-gray-200 px-3 py-2 font-semibold text-slate-900 last:border-r-0 align-top"
-                                  >
-                                    {renderTesto(cella)}
-                                  </th>
+                  {segmenti.map((seg, idx) => {
+                    if (seg.tipo === "testo") {
+                      return (
+                        <div key={idx} className="whitespace-pre-line">
+                          {renderTesto(seg.contenuto)}
+                        </div>
+                      )
+                    }
+                    const colCount =
+                      seg.intestazione?.length ?? seg.righe[0]?.length ?? 0
+                    const larghezzeCol =
+                      colCount === 5
+                        ? ["15%", "21%", "16%", "32%", "16%"]
+                        : colCount === 4
+                          ? ["20%", "25%", "25%", "30%"]
+                          : null
+                    return (
+                      <div key={idx} className="my-2">
+                        {colCount >= 4 && (
+                          <p className="mb-1 text-xs text-slate-600 lg:hidden print:hidden">
+                            Scorri la tabella lateralmente per leggere tutte le colonne →
+                          </p>
+                        )}
+                        <div
+                          tabIndex={0}
+                          role="region"
+                          aria-label={
+                            seg.didascalia ?? "Tabella del foglio illustrativo"
+                          }
+                          className="w-full max-w-full overflow-x-auto rounded-md border border-gray-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 print:overflow-visible"
+                        >
+                          <table
+                            lang="it"
+                            className={`w-full border-collapse text-left text-xs leading-snug lg:table-fixed ${
+                              colCount >= 4 ? "min-w-[460px] lg:min-w-0" : ""
+                            }`}
+                          >
+                            {seg.didascalia && (
+                              <caption className="sr-only">
+                                {seg.didascalia}
+                              </caption>
+                            )}
+                            {larghezzeCol && (
+                              <colgroup>
+                                {larghezzeCol.map((w, colIdx) => (
+                                  <col key={colIdx} style={{ width: w }} />
                                 ))}
-                              </tr>
-                            </thead>
-                          )}
-                          <tbody>
-                            {seg.righe.map((riga, rowIdx) => (
-                              <tr
-                                key={rowIdx}
-                                className="border-b border-gray-200 last:border-b-0 even:bg-slate-50/70"
-                              >
-                                {riga.map((cella, colIdx) => (
-                                  <td
-                                    key={colIdx}
-                                    className="border-r border-gray-200 px-3 py-2 text-slate-900 last:border-r-0 align-top"
-                                  >
-                                    {renderTesto(cella)}
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                              </colgroup>
+                            )}
+                            {seg.intestazione && (
+                              <thead>
+                                <tr className="border-b border-gray-300 bg-slate-100">
+                                  {seg.intestazione.map((cella, colIdx) => (
+                                    <th
+                                      key={colIdx}
+                                      scope="col"
+                                      className="border-r border-gray-200 px-1.5 py-1.5 sm:px-2 sm:py-1.5 font-semibold text-slate-900 last:border-r-0 align-top hyphens-auto [overflow-wrap:anywhere]"
+                                    >
+                                      {renderTesto(cella)}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                            )}
+                            <tbody>
+                              {seg.righe.map((riga, rowIdx) => (
+                                <tr
+                                  key={rowIdx}
+                                  className="border-b border-gray-200 last:border-b-0 even:bg-slate-50/70"
+                                >
+                                  {riga.map((cella, colIdx) =>
+                                    colIdx === 0 && seg.intestazione ? (
+                                      <th
+                                        key={colIdx}
+                                        scope="row"
+                                        className="border-r border-gray-200 px-1.5 py-1.5 sm:px-2 sm:py-1.5 font-semibold text-slate-900 last:border-r-0 align-top hyphens-auto [overflow-wrap:anywhere]"
+                                      >
+                                        {renderTesto(cella)}
+                                      </th>
+                                    ) : (
+                                      <td
+                                        key={colIdx}
+                                        className="border-r border-gray-200 px-1.5 py-1.5 sm:px-2 sm:py-1.5 text-slate-900 last:border-r-0 align-top hyphens-auto [overflow-wrap:anywhere]"
+                                      >
+                                        {renderTesto(cella)}
+                                      </td>
+                                    )
+                                  )}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     )
-                  )}
+                  })}
                 </div>
               )
             })}

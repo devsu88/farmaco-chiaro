@@ -4,6 +4,11 @@ import { useEffect, useRef, useState } from "react"
 import { api, type FonteCitata } from "@/lib/api"
 import { formattaTitoloFonte } from "@/lib/format"
 import { scrollBehaviorPreferito } from "@/lib/motion"
+import {
+  leggiStoricoChat,
+  salvaStoricoChat,
+  type MessaggioChatSalvato,
+} from "@/lib/versioni-generate"
 
 const MAX_STORICO = 10
 const MAX_STORICO_TESTO = 2000
@@ -17,13 +22,7 @@ const DOMANDE_RAPIDE = [
   "Posso prenderlo in gravidanza o con altri farmaci?",
 ]
 
-interface MessaggioChat {
-  ruolo: "utente" | "assistente"
-  testo: string
-  fonti?: FonteCitata[]
-  redFlag?: boolean
-  interrotta?: boolean
-}
+type MessaggioChat = MessaggioChatSalvato
 
 interface ChatPanelProps {
   farmacoId: string
@@ -49,10 +48,12 @@ export function ChatPanel({
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const requestIdRef = useRef(0)
   const testoStreamingRef = useRef("")
   const isOpenRef = useRef(isOpen)
+  const storicoCaricatoPerRef = useRef<string | null>(null)
 
-  // Azzera lo storico solo quando cambia farmaco; chiudere e riaprire la chat
+  // Azzera lo storico in UI solo quando cambia farmaco; chiudere e riaprire la chat
   // sullo stesso farmaco preserva tutta la conversazione.
   if (prevFarmacoId !== farmacoId) {
     setPrevFarmacoId(farmacoId)
@@ -69,12 +70,33 @@ export function ChatPanel({
   }, [isOpen])
 
   useEffect(() => {
+    requestIdRef.current += 1
     abortRef.current?.abort()
     abortRef.current = null
+    storicoCaricatoPerRef.current = null
+    let cancelled = false
+    void Promise.resolve().then(() => {
+      if (cancelled || storicoCaricatoPerRef.current === farmacoId) return
+      const { messaggi: salvati, sessioneId: sid } = leggiStoricoChat(farmacoId)
+      storicoCaricatoPerRef.current = farmacoId
+      if (salvati.length > 0) {
+        setMessaggi(salvati)
+        setSessioneId(sid)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
   }, [farmacoId])
 
   useEffect(() => {
+    if (storicoCaricatoPerRef.current !== farmacoId) return
+    salvaStoricoChat(farmacoId, messaggi, sessioneId)
+  }, [farmacoId, messaggi, sessioneId])
+
+  useEffect(() => {
     return () => {
+      requestIdRef.current += 1
       abortRef.current?.abort()
       abortRef.current = null
     }
@@ -100,8 +122,12 @@ export function ChatPanel({
   }, [isOpen])
 
   const interrompi = () => {
-    abortRef.current?.abort()
+    const controller = abortRef.current
+    if (!controller) return
+    requestIdRef.current += 1
     abortRef.current = null
+    controller.abort()
+    storicoCaricatoPerRef.current = farmacoId
     const parziale = testoStreamingRef.current.trim()
     testoStreamingRef.current = ""
     setLoading(false)
@@ -115,12 +141,16 @@ export function ChatPanel({
         interrotta: true,
       },
     ])
+    window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true })
+    })
   }
 
   const invia = async (testoEsplicito?: string) => {
     const testo = (testoEsplicito ?? input).trim()
     if (!testo || loading) return
 
+    storicoCaricatoPerRef.current = farmacoId
     const storico = messaggi
       .filter((m) => !m.interrotta)
       .slice(-MAX_STORICO)
@@ -139,6 +169,7 @@ export function ChatPanel({
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
+    const reqId = ++requestIdRef.current
 
     try {
       const res = await api.chatStream(
@@ -150,7 +181,7 @@ export function ChatPanel({
         },
         {
           onStatus: (messaggio, _fase, reset) => {
-            if (controller.signal.aborted) return
+            if (controller.signal.aborted || requestIdRef.current !== reqId) return
             if (messaggio) setStatoCaricamento(messaggio)
             if (reset) {
               testoStreamingRef.current = ""
@@ -158,14 +189,14 @@ export function ChatPanel({
             }
           },
           onDelta: (chunk) => {
-            if (controller.signal.aborted) return
+            if (controller.signal.aborted || requestIdRef.current !== reqId) return
             testoStreamingRef.current += chunk
             setTestoStreaming((prev) => prev + chunk)
           },
         },
         controller.signal
       )
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || requestIdRef.current !== reqId) return
 
       if (res.sessione_id) setSessioneId(res.sessione_id)
       testoStreamingRef.current = ""
@@ -186,6 +217,7 @@ export function ChatPanel({
     } catch (error) {
       if (
         controller.signal.aborted ||
+        requestIdRef.current !== reqId ||
         (error instanceof DOMException && error.name === "AbortError")
       ) {
         return
@@ -215,6 +247,7 @@ export function ChatPanel({
 
   return (
     <section
+      id="pannello-chat"
       aria-label="Chatbot farmaco"
       aria-hidden={!isOpen || undefined}
       onKeyDown={(event) => {
@@ -348,28 +381,33 @@ export function ChatPanel({
           </div>
         ))}
 
-        {loading && (
-          <div className="mr-auto max-w-[92%] space-y-2">
-            {testoStreaming && (
-              <div className="bg-gray-100 text-gray-900 px-3.5 py-2.5 rounded-lg text-sm leading-relaxed whitespace-pre-line">
-                {testoStreaming}
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="bg-gray-100 text-gray-800 px-3.5 py-2.5 rounded-lg text-sm animate-pulse">
-                {statoCaricamento}
-              </div>
-              <button
-                type="button"
-                onClick={interrompi}
-                className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
-              >
-                Interrompi
-              </button>
+        {loading && testoStreaming && (
+          <div className="mr-auto max-w-[92%]">
+            <div className="bg-gray-100 text-gray-900 px-3.5 py-2.5 rounded-lg text-sm leading-relaxed whitespace-pre-line">
+              {testoStreaming}
             </div>
           </div>
         )}
       </div>
+
+      {loading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-gray-50 px-3 py-2"
+        >
+          <span className="text-sm text-gray-800 animate-pulse">
+            {statoCaricamento}
+          </span>
+          <button
+            type="button"
+            onClick={interrompi}
+            className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+          >
+            Interrompi
+          </button>
+        </div>
+      )}
 
       <div className="p-3 border-t border-gray-200 bg-white">
         <form

@@ -15,16 +15,19 @@ import { OriginalDocument } from "../OriginalDocument"
 import { AccessibilitaBar } from "../AccessibilitaBar"
 import { PageLoader } from "../PageLoader"
 import Home from "@/app/page"
+import ClientPage from "@/app/farmaco/[id]/ClientPage"
 import { GuidedMode } from "@/app/farmaco/[id]/guida/GuidedMode"
 import { ShareCard } from "@/app/scheda/[id]/ShareCard"
 import { InterazioniClient } from "@/app/interazioni/InterazioniClient"
 import { api, type GuidaResponse, type SchedaResponse } from "@/lib/api"
 import {
   analizzaContenutoDocumento,
+  formattaEstrattoInterazione,
   formattaTestoLeggibile,
   formattaTitoloFonte,
 } from "@/lib/format"
 import { aggiungiRicercaRecente } from "@/lib/ricerche-recenti"
+import { leggiStoricoChat } from "@/lib/versioni-generate"
 
 let mockSearchParams = new URLSearchParams()
 const mockRouterReplace = vi.fn()
@@ -1001,7 +1004,7 @@ describe("Wave 4 grafica, tabelle accessibili e rifinitura a11y", () => {
     const tables = screen.getAllByRole("table")
     expect(tables).toHaveLength(2)
     expect(screen.getByRole("columnheader", { name: "PESO" })).toBeInTheDocument()
-    expect(screen.getByRole("cell", { name: "21-25 kg" })).toBeInTheDocument()
+    expect(screen.getByRole("rowheader", { name: "21-25 kg" })).toBeInTheDocument()
     expect(screen.getByRole("cell", { name: "26-40 kg" })).toBeInTheDocument()
     expect(container.querySelector("mark")?.textContent).toBe(
       "½ compressa ogni 4 ore"
@@ -1106,5 +1109,318 @@ describe("Wave 4 grafica, tabelle accessibili e rifinitura a11y", () => {
       "Sto caricando il foglio illustrativo…"
     )
     expect(container.querySelectorAll(".fc-skeleton").length).toBeGreaterThan(3)
+  })
+})
+
+describe("Wave 5 fix residue QA (FC-03, FC-04, FC-05, FC-07, FC-08, FC-09)", () => {
+  it("FC-03: Interrompi è fuori dall'area scorrevole, annulla subito e consente una nuova domanda", async () => {
+    let callCount = 0
+    vi.spyOn(api, "chatStream").mockImplementation((_body, callbacks, signal) => {
+      callCount += 1
+      if (callCount === 1) {
+        callbacks?.onDelta?.("Prima risposta parziale")
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"))
+          })
+        })
+      }
+      return Promise.resolve({
+        risposta: "Seconda risposta completa.",
+        fonti: [],
+        sessione_id: "sess-2",
+        fallback_usato: false,
+      })
+    })
+
+    render(<ChatPanel farmacoId="012745_03" isOpen={true} onClose={vi.fn()} />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "A cosa serve questo farmaco?" })
+    )
+
+    const btnStop = await screen.findByRole("button", { name: "Interrompi" })
+    expect(btnStop.closest('[aria-live="polite"]')).not.toHaveAttribute(
+      "aria-relevant",
+      "additions"
+    )
+    fireEvent.click(btnStop)
+
+    expect(await screen.findByText("Risposta interrotta")).toBeInTheDocument()
+    expect(screen.getByText("Prima risposta parziale")).toBeInTheDocument()
+
+    // L'utente può inviare subito una nuova domanda senza reload.
+    const input = screen.getByLabelText("Domanda sul farmaco")
+    fireEvent.change(input, { target: { value: "Quante compresse?" } })
+    fireEvent.click(screen.getByRole("button", { name: "Invia" }))
+
+    expect(
+      await screen.findByText("Seconda risposta completa.")
+    ).toBeInTheDocument()
+  })
+
+  it("FC-04: conserva la cronologia chat in sessionStorage su reload/remount, isola per farmaco e tollera JSON corrotto", async () => {
+    vi.spyOn(api, "chatStream").mockResolvedValue({
+      risposta: "Serve per febbre e dolore.",
+      fonti: [],
+      sessione_id: "sess-persist",
+      fallback_usato: false,
+    })
+
+    const { unmount } = render(
+      <ChatPanel farmacoId="012745_03" isOpen={true} onClose={vi.fn()} />
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "A cosa serve questo farmaco?" })
+    )
+    expect(
+      await screen.findByText("Serve per febbre e dolore.")
+    ).toBeInTheDocument()
+    unmount()
+
+    // Simula ritorno da Guida o reload della stessa scheda.
+    render(<ChatPanel farmacoId="012745_03" isOpen={true} onClose={vi.fn()} />)
+    expect(
+      await screen.findByText("Serve per febbre e dolore.")
+    ).toBeInTheDocument()
+
+    // Cambio farmaco: la cronologia di 012745_03 non appare su 025669_01.
+    render(<ChatPanel farmacoId="025669_01" isOpen={true} onClose={vi.fn()} />)
+    await waitFor(() => {
+      expect(screen.getByText(/domanda rapida qui sotto/i)).toBeInTheDocument()
+    })
+
+    // JSON corrotto in sessionStorage: gestito senza rompere.
+    window.sessionStorage.setItem("fc-chat-storico-v1:012745_01", "{corrotto")
+    expect(leggiStoricoChat("012745_01")).toEqual({
+      messaggi: [],
+      sessioneId: null,
+    })
+  })
+
+  it("FC-05: ricostruisce la tabella pediatrica a 5 colonne con caption e th scope=row senza perdere numeri", () => {
+    const bloccoT500 = [
+      "DOSE MASSIMA QUANTE VOLTE AL",
+      "",
+      "PESO                         ETÀ                          DOSE                                            GIORNALIERA",
+      "",
+      "GIORNO? (NELLE 24 ORE)",
+      "",
+      "| 21-25 kg | 6,5 – inferiore a 8 anni ½ | Da ripetere, se necessario, 3 compresse |",
+      "| --- | --- | --- |",
+      "| approssimativamente | compressa | dopo 4 ore. |",
+      "alla volta",
+      "Non      superare     le     6",
+      "somministrazioni nelle 24 ore.",
+      "26-40 kg — 8-11 — anni 1 — Da ripetere, se necessario, 4 compresse",
+      "approssimativamente — compressa — dopo 6 ore.",
+      "alla volta",
+      "Non     superare      le     4",
+      "somministrazioni nelle 24 ore.",
+    ].join("\n")
+
+    const segmenti = analizzaContenutoDocumento(bloccoT500)
+    const tabelle = segmenti.filter((s) => s.tipo === "tabella")
+    expect(tabelle).toHaveLength(1)
+    expect(tabelle[0].intestazione).toEqual([
+      "Peso",
+      "Età (indicativa)",
+      "Dose singola",
+      "Quante volte al giorno?",
+      "Dose massima (nelle 24 ore)",
+    ])
+    expect(tabelle[0].righe).toHaveLength(2)
+    expect(tabelle[0].righe[0][4]).toBe("3 compresse")
+    expect(tabelle[0].righe[1][4]).toBe("4 compresse")
+
+    render(
+      <OriginalDocument
+        documento={{
+          farmaco_id: "012745_03",
+          documento: "Foglio illustrativo TACHIPIRINA 500",
+          sezioni: [
+            {
+              titolo: "3. Come usare Tachipirina",
+              blocchi: [
+                {
+                  blocco_id: "012745_03_3_00",
+                  paragrafo: "3. Come usare Tachipirina",
+                  testo: bloccoT500,
+                },
+              ],
+            },
+          ],
+        }}
+      />
+    )
+    expect(
+      screen.getByRole("region", { name: /Schema posologico per peso corporeo/i })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("columnheader", { name: "Dose massima (nelle 24 ore)" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("rowheader", { name: "21-25 kg" })
+    ).toBeInTheDocument()
+  })
+
+  it("FC-07 & FC-08: formattaEstrattoInterazione e riepilogo passo 5 della Guida con separatore Adulti —", () => {
+    expect(formattaEstrattoInterazione("se il\n\nparacetamolo è assunto")).toBe(
+      "se il paracetamolo è assunto…"
+    )
+    expect(formattaEstrattoInterazione("avvertenza completa.")).toBe(
+      "avvertenza completa."
+    )
+
+    render(
+      <GuidedMode
+        farmacoId="012745_03"
+        initialGuida={{
+          farmaco_id: "012745_03",
+          nome: "Tachipirina 500 mg",
+          principio_attivo: "Paracetamolo",
+          documento: "Foglio illustrativo Tachipirina",
+          schermate: [
+            {
+              id: "come_prendere",
+              titolo: "Come si prende",
+              icona: "pillola",
+              descrizione: "Posologia",
+              testi: ["Adulti — La dose raccomandata è 1 compressa."],
+              fonti: [],
+            },
+          ],
+          riepilogo: [
+            "Adulti La dose raccomandata è di 1 compressa alla volta.",
+          ],
+          disclaimer: "Non sostituisce il medico o il farmacista.",
+        }}
+      />
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /Vedi il riepilogo/i }))
+    expect(
+      screen.getByText("Adulti — La dose raccomandata è di 1 compressa alla volta.")
+    ).toBeInTheDocument()
+  })
+
+  it("FC-09: distingue i nomi accessibili di Nascondi chat e Chiudi chat con aria-expanded/aria-controls", () => {
+    render(
+      <ClientPage
+        farmacoId="012745_03"
+        initialFarmaco={{
+          id: "012745_03",
+          nome: "TACHIPIRINA 500 mg compresse",
+          principio_attivo: "PARACETAMOLO",
+          sezioni: {
+            "1. Che cos'è": "Serve per febbre e dolore.",
+          },
+        }}
+        initialDocumento={{
+          farmaco_id: "012745_03",
+          documento: "Foglio illustrativo TACHIPIRINA 500",
+          sezioni: [
+            {
+              titolo: "1. Che cos'è",
+              blocchi: [
+                {
+                  blocco_id: "012745_03_1_00",
+                  paragrafo: "1. Che cos'è",
+                  testo: "Serve per febbre e dolore.",
+                },
+              ],
+            },
+          ],
+        }}
+      />
+    )
+
+    const btnApri = screen.getByRole("button", { name: "Chat" })
+    expect(btnApri).toHaveAttribute("aria-expanded", "false")
+    expect(btnApri).toHaveAttribute("aria-controls", "pannello-chat")
+
+    fireEvent.click(btnApri)
+
+    const btnNascondi = screen.getByRole("button", { name: "Nascondi chat" })
+    expect(btnNascondi).toHaveAttribute("aria-expanded", "true")
+    expect(btnNascondi).toHaveAttribute("aria-controls", "pannello-chat")
+    expect(
+      screen.getByRole("button", { name: "Chiudi chat" })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Chiudi chat" }))
+    expect(screen.getByRole("button", { name: "Chat" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+  })
+
+  it("FC-05 responsive: la tabella a 5 colonne usa lang='it', lg:table-fixed, colgroup bilanciato, wrapping e suggerimento solo mobile", () => {
+    const testo5Col = [
+      "DOSE MASSIMA QUANTE VOLTE AL",
+      "",
+      "PESO                         ETÀ                          DOSE                                            GIORNALIERA",
+      "",
+      "GIORNO? (NELLE 24 ORE)",
+      "",
+      "| 21-25 kg | 6,5 – inferiore a 8 anni ½ | Da ripetere, se necessario, 3 compresse |",
+      "| --- | --- | --- |",
+      "| approssimativamente | compressa | dopo 4 ore. |",
+      "alla volta",
+      "Non      superare     le     6",
+      "somministrazioni nelle 24 ore.",
+      "26-40 kg — 8-11 — anni 1 — Da ripetere, se necessario, 4 compresse",
+      "approssimativamente — compressa — dopo 6 ore.",
+      "alla volta",
+      "Non     superare      le     4",
+      "somministrazioni nelle 24 ore.",
+    ].join("\n")
+
+    const { container } = render(
+      <OriginalDocument
+        documento={{
+          farmaco_id: "012745_03",
+          documento: "Foglio illustrativo TACHIPIRINA 500",
+          sezioni: [
+            {
+              titolo: "3. Come usare Tachipirina",
+              blocchi: [
+                {
+                  blocco_id: "012745_03_3_00",
+                  paragrafo: "3. Come usare Tachipirina",
+                  testo: testo5Col,
+                },
+              ],
+            },
+          ],
+        }}
+      />
+    )
+
+    const table = container.querySelector("table")
+    expect(table).not.toBeNull()
+    expect(table).toHaveAttribute("lang", "it")
+    expect(table?.className).toContain("lg:table-fixed")
+    expect(table?.className).toContain("lg:min-w-0")
+
+    const cols = Array.from(table?.querySelectorAll("colgroup col") ?? [])
+    expect(cols).toHaveLength(5)
+    expect(cols.map((c) => (c as HTMLElement).style.width)).toEqual([
+      "15%",
+      "21%",
+      "16%",
+      "32%",
+      "16%",
+    ])
+
+    const cells = Array.from(table?.querySelectorAll("th, td") ?? [])
+    expect(cells.length).toBeGreaterThan(0)
+    for (const cell of cells) {
+      expect(cell.className).toContain("hyphens-auto")
+      expect(cell.className).toContain("[overflow-wrap:anywhere]")
+    }
+
+    const hint = screen.getByText(/Scorri la tabella lateralmente/i)
+    expect(hint.className).toContain("lg:hidden")
+    expect(hint.className).toContain("print:hidden")
   })
 })
