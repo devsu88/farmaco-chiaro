@@ -30,7 +30,7 @@ def make_fetch(
             return 200, headers, json.dumps({"status": "healthy", "commit": commit}).encode()
         if path == "/api/rag/status":
             body = {
-                "farmaci": 610,
+                "farmaci": 2482,
                 "qdrant": {"available": qdrant},
             }
             return 200, headers, json.dumps(body).encode()

@@ -9,7 +9,7 @@ def test_health_e_ready():
     assert client.get("/health").status_code == 200
     ready = client.get("/ready")
     assert ready.status_code == 200
-    assert ready.json()["farmaci"] == 610
+    assert ready.json()["farmaci"] == 2482
 
 
 def test_lista_farmaci_rimossa():
@@ -43,7 +43,7 @@ def test_ricerca_restituisce_nome():
 
 def test_rag_status():
     corpo = client.get("/api/rag/status").json()
-    assert corpo["farmaci"] == 610
+    assert corpo["farmaci"] == 2482
     assert corpo["mode"] == "bm25"
     assert "qdrant" in corpo
 

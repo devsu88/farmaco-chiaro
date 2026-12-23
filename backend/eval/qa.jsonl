@@ -14,8 +14,6 @@
 {"question": "Il Plasil può dare effetti indesiderati?", "expected_drug_id": "020766", "expected_sezione_key": "effetti_indesiderati"}
 {"question": "Come e quando si prende l'Actonel?", "expected_drug_id": "034568", "expected_sezione_key": "posologia"}
 {"question": "Quali avvertenze ci sono per l'uso di Actonel?", "expected_drug_id": "034568", "expected_sezione_key": "avvertenze_e_controindicazioni"}
-{"question": "A cosa serve Humira?", "expected_drug_id": "035946", "expected_sezione_key": "indicazioni"}
-{"question": "Come si conserva Humira?", "expected_drug_id": "035946", "expected_sezione_key": "conservazione"}
 {"question": "Qual è la dose di Cialis per la disfunzione erettile?", "expected_drug_id": "035672", "expected_sezione_key": "posologia"}
 {"question": "Cialis ha interazioni con altri medicinali?", "expected_drug_id": "035672", "expected_sezione_key": "avvertenze_e_controindicazioni"}
 {"question": "A cosa serve il Tegretol?", "expected_drug_id": "020602", "expected_sezione_key": "indicazioni"}
@@ -27,4 +25,3 @@
 {"question": "Qual è la posologia del Mobic?", "expected_drug_id": "031985", "expected_sezione_key": "posologia"}
 {"question": "Il Mobic è controindicato in gravidanza?", "expected_drug_id": "031985", "expected_sezione_key": "avvertenze_e_controindicazioni"}
 {"question": "Come si conserva l'Augmentin?", "expected_drug_id": "026089", "expected_sezione_key": "conservazione"}
-{"question": "A cosa serve l'Ebixa?", "expected_drug_id": "035681", "expected_sezione_key": "indicazioni"}

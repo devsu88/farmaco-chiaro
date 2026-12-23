@@ -42,5 +42,11 @@ REPORT.md
 backend/data/report.md
 backend/data/rag_quarantine.jsonl
 
+# Archivio markdown fuori dataset (conservato localmente, non nel repo)
+/_archivio-potati-uso-domestico/
+
+# Archivio originale del subset fornito dall'utente
+/farmaco-chiaro-subset-repo-pronto.tar.gz
+
 # Export locale dei log
 logs*.jsonl

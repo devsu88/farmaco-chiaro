@@ -14,6 +14,7 @@ export const FARMACI_COMUNI: FarmacoComune[] = [
   { id: "034764_02", nome: "Subitene 200 mg compresse rivestite" },
 ]
 
-// Numero di farmaci unici nel catalogo (drug_id distinti in
-// backend/data/rag/farmaci.json dopo validazione coerenza manifest).
-export const TOTALE_FARMACI = 610
+// Numero di foglietti nel catalogo (righe di backend/data/rag/farmaci.json,
+// subset "uso domestico": 1.800 farmaci selezionati, 1.737 drug_id con
+// foglietti indicizzati dopo dedupe e validazione coerenza manifest).
+export const TOTALE_FARMACI = 2482

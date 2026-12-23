@@ -11,7 +11,7 @@ ATTESI = {
 
 def test_registro_completo():
     ids = {f.id for f in farmaci.all()}
-    assert len(ids) == 610
+    assert len(ids) == 2482
     assert ATTESI <= ids
     # I foglietti con mismatch manifest <-> PDF (CLASTEON/DIBASE e EZETIMIBE/Fluconazolo)
     # devono restare esclusi in quarantena.

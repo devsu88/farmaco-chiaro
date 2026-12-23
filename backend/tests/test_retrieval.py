@@ -133,10 +133,26 @@ def test_cerca_farmaci_sintomi_non_restituisce_psicofarmaci():
     assert top_febbre
     assert not any(bad in nome for nome in top_febbre for bad in ("mutabon", "xamamina", "obimal"))
 
-    top_denti = [r["nome"].lower() for r in cerca_farmaci("mal di denti", limite=3)]
+    top_denti = cerca_farmaci("mal di denti", limite=3)
     assert top_denti
-    assert not any(bad in nome for nome in top_denti for bad in ("mutabon", "xamamina", "obimal"))
-    assert any("tachipirina" in nome or "aspirina" in nome for nome in top_denti)
+    nomi_denti = [r["nome"].lower() for r in top_denti]
+    assert not any(
+        bad in nome for nome in nomi_denti for bad in ("mutabon", "xamamina", "obimal")
+    )
+    principi_denti = [r["principio_attivo"].upper() for r in top_denti]
+    assert any(
+        any(
+            principio in attivo
+            for principio in (
+                "PARACETAMOLO",
+                "ACETILSALICILICO",
+                "IBUPROFENE",
+                "DEXKETOPROFENE",
+                "KETOPROFENE",
+            )
+        )
+        for attivo in principi_denti
+    )
 
 
 def test_cerca_farmaci_ore_non_matcha_sottostringa_nome():
