@@ -1,12 +1,13 @@
-"""Embedding via OpenRouter (``nvidia/nemotron-3.5-embed-1b:free``).
+"""Embedding via OpenRouter (``qwen/qwen3-embedding-8b``).
 
-L'API è ``POST https://openrouter.ai/api/v1/embeddings`` con ``model`` e
-``input`` (array di stringhe); la risposta contiene ``data[i].embedding``
-con ``data[i].index`` che identifica la posizione dell'input.
+L'API è ``POST https://openrouter.ai/api/v1/embeddings`` con ``model``,
+``input`` (array di stringhe) e opzionale ``dimensions``; la risposta contiene
+``data[i].embedding`` con ``data[i].index`` che identifica la posizione
+dell'input.
 
-I modelli free hanno un limite di 20 richieste al minuto: quando la risposta
-segnala ``X-RateLimit-Remaining: 0`` il client aspetta ``X-RateLimit-Reset``
-prima della richiesta successiva.
+I modelli a pagamento possono segnalare ``X-RateLimit-Remaining: 0``: quando
+accade il client aspetta ``X-RateLimit-Reset`` prima della richiesta
+successiva.
 """
 
 from __future__ import annotations
@@ -29,6 +30,27 @@ _cooldown_until = 0.0
 
 class EmbeddingError(RuntimeError):
     """Errore non recuperabile della API di embedding."""
+
+
+# Istruzione query-side raccomandata da Qwen3-Embedding per il retrieval
+# (i documenti si embeddano senza prefisso). L'inglese è il formato con cui
+# il modello è stato addestrato, anche per testo multilingue.
+QWEN_QUERY_INSTRUCTION = (
+    "Given a web search query, retrieve relevant passages that answer the query"
+)
+
+
+def format_query(testo: str, model: str) -> str:
+    """Formatta una query per l'embedding secondo il modello richiesto.
+
+    Qwen3-Embedding si aspetta ``Instruct: {task}\\nQuery: {testo}`` sul
+    lato query; gli altri modelli ricevono il testo invariato. I documenti
+    non passano mai da qui: vanno embeddati senza prefisso.
+    """
+    testo = (testo or "").strip()
+    if model.startswith("qwen/"):
+        return f"Instruct: {QWEN_QUERY_INSTRUCTION}\nQuery: {testo}"
+    return testo
 
 
 def _api_key() -> str:
@@ -99,7 +121,9 @@ def _embed_batch(texts: list[str], model: str) -> list[list[float]]:
         "Authorization": f"Bearer {_api_key()}",
         "Content-Type": "application/json",
     }
-    body = {"model": model, "input": texts}
+    body: dict = {"model": model, "input": texts}
+    if config.EMBEDDING_DIMENSIONS > 0:
+        body["dimensions"] = config.EMBEDDING_DIMENSIONS
 
     last_error = ""
     for attempt in range(RETRIES):

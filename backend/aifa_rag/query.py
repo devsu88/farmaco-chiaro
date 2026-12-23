@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from aifa_rag.embeddings import embed_texts
+from aifa_rag import config
+from aifa_rag.embeddings import embed_texts, format_query
 
 
 def search(
@@ -15,7 +16,8 @@ def search(
     filters: dict[str, str] | None = None,
 ) -> list[dict]:
     """Embedda la domanda e restituisce i chunk più simili con score coseno."""
-    return index.search(embed_texts([query])[0], k=k, filters=filters)
+    formatted = format_query(query, config.EMBEDDING_MODEL)
+    return index.search(embed_texts([formatted])[0], k=k, filters=filters)
 
 
 def format_result(hit: dict) -> str:

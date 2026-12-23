@@ -89,3 +89,55 @@ def test_cache_query_normalizza_maiuscole_e_spazi(monkeypatch):
     assert v1 == [0.5, 1.5]
     assert v2 == [0.5, 1.5]
     assert client.calls == 1
+
+
+def test_default_online_model_e_dimensions():
+    from app import config as app_config
+
+    assert app_config.ONLINE_EMBEDDING_MODEL == "qwen/qwen3-embedding-8b"
+    assert app_config.ONLINE_EMBEDDING_DIMENSIONS == 1536
+
+
+class _CaptureClient:
+    """Registra il payload POST senza mockare il formato della richiesta."""
+
+    def __init__(self):
+        self.payload = None
+
+    def post(self, url, json=None, headers=None):
+        self.payload = json
+        return _FakeResponse(status_code=200, payload={"data": [{"embedding": [0.5]}]})
+
+    def close(self):
+        pass
+
+
+def test_payload_includes_dimensions_and_qwen_format(monkeypatch):
+    client = _CaptureClient()
+    monkeypatch.setattr(online_embeddings, "has_valid_api_key", lambda: True)
+    monkeypatch.setattr(online_embeddings, "_get_client", lambda: client)
+    monkeypatch.setattr(online_embeddings, "ONLINE_EMBEDDING_DIMENSIONS", 1536)
+
+    online_embeddings.embed_query_online(
+        "dose del Mobic", model="qwen/qwen3-embedding-8b"
+    )
+
+    assert client.payload["dimensions"] == 1536
+    assert client.payload["input"] == [
+        "Instruct: Given a web search query, retrieve relevant passages "
+        "that answer the query\nQuery: dose del Mobic"
+    ]
+
+
+def test_payload_non_qwen_model_keeps_plain_query(monkeypatch):
+    client = _CaptureClient()
+    monkeypatch.setattr(online_embeddings, "has_valid_api_key", lambda: True)
+    monkeypatch.setattr(online_embeddings, "_get_client", lambda: client)
+    monkeypatch.setattr(online_embeddings, "ONLINE_EMBEDDING_DIMENSIONS", 0)
+
+    online_embeddings.embed_query_online(
+        "febbre", model="nvidia/nemotron-3.5-embed-1b:free"
+    )
+
+    assert "dimensions" not in client.payload
+    assert client.payload["input"] == ["febbre"]

@@ -54,6 +54,10 @@ CHUNK_MIN_CHARS = 20
 
 EMBEDDING_MODEL = (
     os.environ.get("EMBEDDING_MODEL", "").strip()
-    or "nvidia/nemotron-3.5-embed-1b:free"
+    or "qwen/qwen3-embedding-8b"
 )
+# Dimensione richiesta all'API (MRL): 1536 bilancia qualità e storage Qdrant
+# (~310 MB per ~47k chunk contro ~776 MB al nativo 4096).
+# 0 = non inviare il parametro (dimensione nativa del modello).
+EMBEDDING_DIMENSIONS = int(os.environ.get("EMBEDDING_DIMENSIONS") or 1536)
 EMBED_BATCH_SIZE = 32

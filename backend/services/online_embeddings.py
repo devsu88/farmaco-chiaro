@@ -12,8 +12,9 @@ import time
 
 import httpx
 
-from aifa_rag.embeddings import EmbeddingError
+from aifa_rag.embeddings import EmbeddingError, format_query
 from app.config import (
+    ONLINE_EMBEDDING_DIMENSIONS,
     ONLINE_EMBEDDING_MAX_COOLDOWN,
     ONLINE_EMBEDDING_MODEL,
     ONLINE_EMBEDDING_TIMEOUT,
@@ -101,7 +102,9 @@ def embed_query_online(
         "Authorization": f"Bearer {OPENROUTER_API_KEY}",
         "Content-Type": "application/json",
     }
-    payload = {"model": model, "input": [testo]}
+    payload: dict = {"model": model, "input": [format_query(testo, model)]}
+    if ONLINE_EMBEDDING_DIMENSIONS > 0:
+        payload["dimensions"] = ONLINE_EMBEDDING_DIMENSIONS
 
     client = _get_client()
     try:

@@ -57,7 +57,7 @@ def test_embed_texts_sends_model_and_auth(monkeypatch):
     emb.embed_texts(["x"])
 
     assert seen["url"] == "https://openrouter.ai/api/v1/embeddings"
-    assert seen["model"] == "nvidia/nemotron-3.5-embed-1b:free"
+    assert seen["model"] == "qwen/qwen3-embedding-8b"
     assert seen["auth"] == "Bearer k-123"
 
 
@@ -192,3 +192,50 @@ def test_zero_remaining_throttles_next_batch(monkeypatch):
 
     assert emb.embed_texts(["a", "b"], batch_size=1) == [[1.0], [2.0]]
     assert sleeps == [21.0]
+
+
+def test_embed_texts_sends_dimensions_when_configured(monkeypatch):
+    seen = {}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        seen["dimensions"] = json.get("dimensions")
+        return FakeResponse(payload={"data": [{"index": 0, "embedding": [1.0]}]})
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    monkeypatch.setattr(emb.httpx, "post", fake_post)
+    monkeypatch.setattr(emb.config, "EMBEDDING_DIMENSIONS", 1536)
+
+    emb.embed_texts(["x"])
+
+    assert seen["dimensions"] == 1536
+
+
+def test_embed_texts_omits_dimensions_when_zero(monkeypatch):
+    seen = {}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        seen["body"] = json
+        return FakeResponse(payload={"data": [{"index": 0, "embedding": [1.0]}]})
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    monkeypatch.setattr(emb.httpx, "post", fake_post)
+    monkeypatch.setattr(emb.config, "EMBEDDING_DIMENSIONS", 0)
+
+    emb.embed_texts(["x"])
+
+    assert "dimensions" not in seen["body"]
+
+
+def test_format_query_adds_instruct_for_qwen_models():
+    out = emb.format_query("dose del Mobic?", "qwen/qwen3-embedding-8b")
+
+    assert out == (
+        "Instruct: Given a web search query, retrieve relevant passages "
+        "that answer the query\nQuery: dose del Mobic?"
+    )
+
+
+def test_format_query_leaves_non_qwen_models_untouched():
+    testo = "dose del Mobic?"
+
+    assert emb.format_query(testo, "nvidia/nemotron-3.5-embed-1b:free") == testo

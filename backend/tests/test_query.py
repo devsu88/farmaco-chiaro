@@ -58,3 +58,23 @@ def test_search_embeds_and_delegates_to_index(monkeypatch):
     assert index.calls == [{"vector": [1.0, 0.0], "k": 3, "filters": {"drug_id": "012745"}}]
     assert hits[0]["score"] == 0.75
     assert hits[0]["drug_id"] == "012745"
+
+
+def test_search_formatta_la_query_con_istruzione_qwen(monkeypatch):
+    import aifa_rag.query as q
+
+    captured = []
+
+    def fake_embed(texts):
+        captured.extend(texts)
+        return [[1.0, 0.0]]
+
+    monkeypatch.setattr(q, "embed_texts", fake_embed)
+    monkeypatch.setattr(q.config, "EMBEDDING_MODEL", "qwen/qwen3-embedding-8b")
+
+    hits = search(FakeIndex(), "dose", k=3)
+
+    assert hits[0]["drug_id"] == "012745"
+    assert len(captured) == 1
+    assert captured[0].startswith("Instruct: ")
+    assert captured[0].endswith("Query: dose")

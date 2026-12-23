@@ -1,9 +1,9 @@
 {
-  "model": "nvidia/nemotron-3.5-embed-1b:free",
-  "dim": 2048,
-  "count": 12892,
-  "chunks_sha256": "c05bf56ae25396a28c07f97134ff54fbfea607eff6b8cdb56bba119f63add441",
+  "model": "qwen/qwen3-embedding-8b",
+  "dim": 1536,
+  "count": 47392,
+  "chunks_sha256": "cbd3c00747972ae1ef547f6187beae8b0967d1bd5542edb98f9c7fa2f0f7548e",
   "collection": "farmaci_v1",
-  "farmaci": 610,
-  "physical_collection": "farmaci_v1__20261212093724_c05bf56a"
+  "farmaci": 2482,
+  "physical_collection": "farmaci_v1__20261223102939_cbd3c007"
 }

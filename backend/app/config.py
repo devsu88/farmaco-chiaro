@@ -57,8 +57,11 @@ RETRIEVAL_MODE = os.getenv("RETRIEVAL_MODE", "semantic").strip().lower()
 # Embedding online (percorso web runtime, separato dal batch indexer offline).
 ONLINE_EMBEDDING_MODEL = (
     os.getenv("EMBEDDING_MODEL", "").strip()
-    or "nvidia/nemotron-3.5-embed-1b:free"
+    or "qwen/qwen3-embedding-8b"
 )
+# Deve restare allineato all'indice: una query embeddata con una dimensione
+# diversa da quella della collection Qdrant rompe la ricerca denso.
+ONLINE_EMBEDDING_DIMENSIONS = _int_env("EMBEDDING_DIMENSIONS", 1536, minimum=0)
 ONLINE_EMBEDDING_TIMEOUT = _float_env("ONLINE_EMBEDDING_TIMEOUT", 4.0)
 ONLINE_EMBEDDING_MAX_COOLDOWN = _float_env("ONLINE_EMBEDDING_MAX_COOLDOWN", 10.0)
 

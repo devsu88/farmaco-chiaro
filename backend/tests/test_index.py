@@ -22,6 +22,41 @@ def build(tmp_path, monkeypatch, chunks, embeddings):
     return idx.build_index(chunks, tmp_path / "embeddings", str(tmp_path / "qdrant"))
 
 
+def test_load_cache_reset_on_dimensions_change(tmp_path, monkeypatch):
+    """Cache con altra dimensione configurata: reset pulito, non ValueError a metà run."""
+    import numpy as np
+
+    import aifa_rag.index as idx
+    from aifa_rag import config
+
+    cache = tmp_path / "embeddings"
+    cache.mkdir()
+    dim, n = 2, 3
+    np.asarray([[0.1, 0.2]] * n, dtype=np.float32).tofile(cache / "vectors.f32")
+    (cache / "chunk_ids.jsonl").write_text(
+        "\n".join(
+            json.dumps({"chunk_id": f"c{i}", "text_hash": "x"}) for i in range(n)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (cache / "index.json").write_text(
+        json.dumps(
+            {
+                "dim": dim,
+                "count": n,
+                "model": config.EMBEDDING_MODEL,
+                "dimensions": 1024,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(config, "EMBEDDING_DIMENSIONS", 1536, raising=False)
+
+    assert idx._load_cache(cache) is None
+
+
 def test_build_index_writes_qdrant_points(tmp_path, monkeypatch):
     chunks = tmp_path / "chunks.jsonl"
     write_chunks(

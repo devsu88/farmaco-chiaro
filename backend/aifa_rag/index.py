@@ -88,6 +88,11 @@ def _load_cache(cache_dir: Path) -> tuple[list[tuple[str, str]], np.ndarray, int
     if manifest.get("model") != config.EMBEDDING_MODEL:
         _reset(cache_dir)
         return None
+    # Anche un cambio di dimensione configurata invalida la cache: meglio un
+    # reset pulito che un ValueError a metà run su vettori incoerenti.
+    if manifest.get("dimensions") != config.EMBEDDING_DIMENSIONS:
+        _reset(cache_dir)
+        return None
 
     expected = len(keys) * dim * 4
     size = vectors_path.stat().st_size
@@ -164,6 +169,7 @@ def _ensure_embeddings(
                             "dim": dim,
                             "count": len(keys),
                             "model": config.EMBEDDING_MODEL,
+                            "dimensions": config.EMBEDDING_DIMENSIONS,
                         }
                     )
                     + "\n",
