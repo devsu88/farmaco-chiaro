@@ -114,6 +114,55 @@ _ABBR_INTERNA_RE = re.compile(
 )
 
 
+def _senza_frasi_escluse(
+    testo: str,
+    escludi_pattern: list[str] | None,
+    ancora: str | None = None,
+) -> str:
+    """Rimuove le frasi che contengono pattern esclusi, preservando una sottostringa.
+
+    Serve a non riportare, ad esempio, "fuori dalla portata dei bambini"
+    dentro uno scenario che parla di bambini: la frase esclusa viene tagliata
+    tenendo la parte adiacente che contiene l'ancora.
+    """
+    if not escludi_pattern or not testo:
+        return testo
+    corrente = testo
+    ancora_norm = re.sub(r"\s+", " ", ancora.lower()) if ancora else None
+    for pattern in escludi_pattern:
+        while True:
+            trovato = re.search(pattern, corrente, re.IGNORECASE)
+            if not trovato:
+                break
+            inizio_frase = 0
+            for confine in re.finditer(
+                r'(?:[.!?]+["»)]?\s+|\n+)', corrente[: trovato.start()]
+            ):
+                inizio_frase = confine.end()
+            fine_frase = len(corrente)
+            confine_fine = re.search(
+                r'(?:[.!?]+["»)]?(?:\s+|$)|\n+)', corrente[trovato.end() :]
+            )
+            if confine_fine:
+                fine_frase = trovato.end() + confine_fine.end()
+
+            prima = corrente[:inizio_frase].strip()
+            dopo = corrente[fine_frase:].strip()
+            prima_norm = re.sub(r"\s+", " ", prima.lower())
+            dopo_norm = re.sub(r"\s+", " ", dopo.lower())
+            if ancora_norm and ancora_norm in prima_norm and ancora_norm not in dopo_norm:
+                corrente = prima
+            elif ancora_norm and ancora_norm in dopo_norm and ancora_norm not in prima_norm:
+                corrente = dopo
+            elif len(prima) >= len(dopo):
+                corrente = prima
+            else:
+                corrente = dopo
+            if not corrente:
+                break
+    return corrente.strip()
+
+
 def _estratto_ancorato(
     testo: str,
     ancore: list[str],
@@ -128,12 +177,13 @@ def _estratto_ancorato(
     """
     trovata = _trova_ancora(testo, ancore, escludi_pattern=escludi_pattern)
     if trovata is None:
-        return finestra_frasi(
+        fallback = finestra_frasi(
             testo,
             parole_chiave=(),
             max_frasi=3,
             max_caratteri=max_caratteri,
         )
+        return _senza_frasi_escluse(fallback, escludi_pattern)
 
     posizione, fine_ancora, ancora_trovata = trovata
     inizio = _inizio_estratto(testo, posizione)
@@ -168,14 +218,16 @@ def _estratto_ancorato(
         pos_aperta = estratto.rfind("(")
         if pos_aperta > 0 and pos_aperta > (posizione - inizio):
             estratto = estratto[:pos_aperta].rstrip(" ,;:-")
+    estratto = _senza_frasi_escluse(estratto, escludi_pattern, ancora_trovata)
     estratto_normalizzato = re.sub(r"\s+", " ", estratto.lower())
     if ancora_trovata.lower() not in estratto_normalizzato:
-        return finestra_frasi(
+        fallback = finestra_frasi(
             testo,
             parole_chiave=ancore,
             max_frasi=3,
             max_caratteri=max_caratteri,
         )
+        return _senza_frasi_escluse(fallback, escludi_pattern, ancora_trovata)
     return estratto
 
 
