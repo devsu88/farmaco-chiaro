@@ -84,6 +84,32 @@ con la propria verifica.
 - Costi sostenuti: ~$0,25 (indicizzazione completa + pre-flight + eval),
   in linea con la stima.
 
+## Post-incidente (2026-12-24)
+
+- **Run duplicato per processo orfano**: l'interruzione del primo lancio di
+  `make index` ha terminato solo il wrapper `make`; il processo Python è
+  sopravvissuto e ha corso in parallelo al rilancio. Due run completati a
+  ~2 min di distanza hanno creato due collection fisiche gemelle
+  (`farmaci_v1__20261223102725_cbd3c007` e `farmaci_v1__20261223102939_cbd3c007`).
+  L'alias `farmaci_v1` e `index_meta.json` puntano alla `...102939...`,
+  quella verificata dall'eval; la `...102725...` è un duplicato orfano da
+  eliminare. Costo extra: ~$0,17 di doppio embedding.
+- **Cache locale invalidata manualmente**: i due processi hanno scritto in
+  concorrenza su `data/rag/embeddings/` (94.528 righe con allineamento
+  non verificabile; il check dimensioni passava comunque e avrebbe
+  prodotto un indice silenziosamente corrotto al prossimo run). Cache
+  azzerata: il prossimo `make index` re-embedda da zero (~$0,17).
+  L'indice Qdrant attivo non ne è coinvolto: ogni run ha caricato i
+  vettori dalla propria matrice in memoria, e l'eval ha validato la
+  collection pubblicata.
+- **Collection nemotron eliminata dall'utente** (2026-12-24):
+  `farmaci_v1__20261212093724_c05bf56a` rimossa da Qdrant. Il rollback
+  del cambio embedder non è più "ripristino alias" ma "revert del commit
+  + re-index" (irrilevante in pratica: il provider nemotron free resta
+  degradato e l'indice vecchio era costruito sul dataset precedente).
+- Lezione operativa: per fermare `make index` va terminato il processo
+  Python figlio, non solo `make`.
+
 ## Rollback
 
 - Alias Qdrant: la collection fisica precedente è conservata dallo swap;
