@@ -110,6 +110,27 @@ con la propria verifica.
 - Lezione operativa: per fermare `make index` va terminato il processo
   Python figlio, non solo `make`.
 
+## Deploy di produzione (2026-12-24, autorizzato dall'utente)
+
+- Env Vercel aggiornate: `EMBEDDING_MODEL` → `qwen/qwen3-embedding-8b`
+  (Production + Preview, Config; prima era `nvidia/nemotron-3.5-embed-1b:free`
+  e avrebbe sovrascritto il nuovo default di codice), aggiunta
+  `EMBEDDING_DIMENSIONS=1536` (Config). `RETRIEVAL_MODE=semantic` invariato.
+  CLI Vercel aggiornata 65.12.1 → 69.10.0.
+- Deploy manuale `vercel --prod` → `farmaco-chiaro-rmqsp7ge5`, alias
+  `farmaco-chiaro.vercel.app`.
+- Verifica post-deploy:
+  - `/api/health`: healthy, commit `af3c954f…` = HEAD
+  - `/api/rag/status`: mode semantic, farmaci 2482, indice
+    qwen3-embedding-8b @1536, 47.392 punti, Qdrant available
+  - `make smoke`: 7/7 controlli superati
+  - Ricerca semantica end-to-end (`/api/search?…&semantic=true`): Mobic
+    in cima ai risultati, nessun fallback
+  - Scan errori log (`level:error`, ultima ora): zero
+- Rollback disponibile: `vercel rollback` al deployment precedente
+  (BM25-only, comunque funzionante); il rollback disattiva l'assegnazione
+  automatica del dominio finché non si ripristina con `vercel promote`.
+
 ## Rollback
 
 - Alias Qdrant: la collection fisica precedente è conservata dallo swap;
