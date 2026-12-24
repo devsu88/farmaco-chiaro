@@ -1,7 +1,7 @@
 # Farmaco Chiaro — agent guide
 
 Read this before changing the repository. It carries the context a new
-maintainer needs; `docs/ai-native/README.md` carries the change process.
+maintainer needs; `REVIEW.md` carries the review passes.
 
 ## What this is
 
@@ -19,7 +19,7 @@ a cosmetic bug.
 | Command | Result |
 |---|---|
 | `make dev` | Backend on `:8000` and frontend on `:3000` |
-| `make test` | Backend pytest + frontend ESLint |
+| `make test` | Backend pytest + frontend Vitest + frontend ESLint |
 | `make lint` | Ruff + ESLint |
 | `make build` | Next.js production build |
 | `make check` | `make test` + Ruff + production build + process/artifact checks |
@@ -40,7 +40,8 @@ Frontend alone: `cd frontend && npm run dev`.
   `/api/*` proxy to the backend. The browser never calls FastAPI directly.
 - `backend/app/` — FastAPI app, config, Pydantic schemas, thin routes.
 - `backend/services/` — retrieval, citations, simplification, caching, TTS,
-  guided mode, scenarios, share card.
+  guided mode, scenarios, share card, interactions (`interazioni`), embeddings
+  (`embeddings` / `online_embeddings`), and Qdrant client (`vector_store`).
 - `backend/graph/chat_graph.py` — LangGraph chat graph. Stateless: history
   arrives from the client.
 - `backend/aifa_rag/` — AIFA pipeline: manifest → PDF text → Markdown →
@@ -77,15 +78,16 @@ Frontend alone: `cd frontend && npm run dev`.
 - The disclaimer must remain visible on every surface: chat, guided mode,
   scenarios, share card.
 
-Use `.opencode/skills/medical-content-safety/SKILL.md` for the full checklist
-and `.opencode/agents/medical-content-guardian.md` for a deep content review.
+Use `backend/tests/test_safety_contract.py` for the automated safety contract
+checks before and after changing prompts, scenarios, or safety-critical copy.
 
 ### Data and generated artifacts
 
 - Do not edit `backend/data/rag/chunks.jsonl`, `sections.jsonl`,
   `documento.jsonl`, `farmaci.json` or `index_meta.json` by hand.
-- Do not commit `.env*` files, API keys, cache, embeddings, PDFs or generated
-  Markdown. `backend/.env.example` is the only env file in git.
+- Do not commit `.env*` files, API keys, cache, embeddings, PDFs, generated
+  Markdown, or private local directories (`docs/ai-native/`, `.opencode/`).
+  `backend/.env.example` is the only env file in git.
 - Never weaken or delete a failing test to make a change pass. For a bug fix,
   write the failing test first. Editing a test, the eval set
   (`backend/eval/`) or `backend/data/scenari.json` asks for approval on
@@ -103,14 +105,13 @@ and `.opencode/agents/medical-content-guardian.md` for a deep content review.
 
 ## Change workflow
 
-Non-trivial work follows `docs/ai-native/README.md`:
+Non-trivial work follows:
 
-`intent.md` → `spec.md` → `plan.md` → code + tests → review (`REVIEW.md`) →
-deploy → maintain.
+`plan → code + tests → review (REVIEW.md) → deploy → maintain`.
 
-The artifacts live in `docs/ai-native/<YYYY-MM-DD>-<slug>/`. Keep `plan.md`
-in sync with the diff when the implementation departs from the plan. Open the
-PR with the artifact links and the verification output.
+Open the PR with a clear scope, risk/rollback notes, and verification output.
+If local planning or agent notes exist under `docs/ai-native/` or `.opencode/`,
+they stay private and gitignored.
 
 ## Gotchas
 
@@ -129,7 +130,8 @@ PR with the artifact links and the verification output.
 - Vercel containers have no persistent disk. Cache goes to `CACHE_DIR`; the
   Qdrant index is external.
 - Rate limiting is in memory per instance (`backend/app/rate_limit.py`):
-  20/min chat and simplify, 10/min TTS, 60 s window, per client IP. Input
+  20/min chat and simplify, 10/min TTS, 15/min semantic search
+  (`RATE_LIMIT_SEARCH_SEMANTIC`), 60 s window, per client IP. Input
   limits live in `backend/app/config.py` and `backend/app/schemas.py`. The
   Next proxy forwards `x-forwarded-for` and times out at `PROXY_TIMEOUT_MS`
   (default 100 s).
@@ -143,18 +145,16 @@ safe. Rollback means promoting the previous healthy deployment
 and a drug page. Do not change production data or indexes without a rollback
 plan.
 
-**Verified on 2026-11-20:** a push to `main` did **not** create a new
-Production deployment; the live deployment was two days old and did not
-contain the current hardening. Treat Production as manual: run
-`vercel ls`, deploy explicitly with `vercel --prod` only after authorization,
-then verify `/api/health` (`commit` must equal `HEAD`) and run `make smoke`.
-Do not assume that a merge is live. After a manual deploy of `f191ed1`, the
-alias served the matching SHA and all seven smoke checks passed.
+**Verified on 2026-12-24:** a push to `main` did **not** create a new
+Production deployment. Treat Production as manual: run `vercel ls`, deploy
+explicitly with `vercel --prod` only after authorization, then verify
+`/api/health` (`commit` must equal `HEAD`), `/api/rag/status` (expected stack:
+`qwen/qwen3-embedding-8b` @1536, 2,482 leaflets), and run `make smoke`. Do not
+assume that a merge is live.
 
 ## Where knowledge lives
 
 - `REVIEW.md` — review passes and severity definitions.
-- `docs/ai-native/` — intent, spec, plan and audit artifacts.
-- `.opencode/skills/` — repeatable policies (medical safety, change workflow).
-- `.opencode/agents/` — project-scoped specialist subagents.
 - `opencode.jsonc` — deterministic permission guardrails.
+- Local `.opencode/` and `docs/ai-native/` (if present) are private and
+  gitignored.

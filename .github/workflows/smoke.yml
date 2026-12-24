@@ -1,8 +1,7 @@
 name: Production smoke
 
 # Daily check of the production alias. The script uses only invalid chat
-# requests, so it never spends LLM quota. Add --require-commit once
-# /api/health is confirmed to expose VERCEL_GIT_COMMIT_SHA.
+# requests, so it never spends LLM quota.
 
 on:
   schedule:

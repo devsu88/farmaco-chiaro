@@ -50,3 +50,7 @@ backend/data/rag_quarantine.jsonl
 
 # Export locale dei log
 logs*.jsonl
+
+# Artefatti interni di processo e configurazioni agenti locali (privati)
+docs/ai-native/
+.opencode/

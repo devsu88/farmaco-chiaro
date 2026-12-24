@@ -36,6 +36,10 @@ spec.loader.exec_module(check)
         "frontend/tsconfig.tsbuildinfo",
         "frontend/node_modules/pkg/index.js",
         "frontend/.next/build-manifest.json",
+        "docs/ai-native/README.md",
+        "docs/ai-native/2026-12-23-qwen3-embedding/plan.md",
+        ".opencode/skills/medical-content-safety/SKILL.md",
+        ".opencode/agents/python-pro.md",
     ],
 )
 def test_forbidden_tracked_intercetta_file_vietati(path: str):
@@ -78,15 +82,14 @@ def test_main_fallisce_quando_git_ls_files_fallisce(monkeypatch, capsys):
     assert "git ls-files" in captured.err
 
 
-def test_main_fallisce_su_iniziativa_incompleta(tmp_path, monkeypatch, capsys):
-    root = tmp_path
+def _seed_minimal_repo(root: Path) -> None:
     for rel in check.REQUIRED:
         target = root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("placeholder", encoding="utf-8")
 
     (root / "AGENTS.md").write_text(
-        "make test make lint make build make check REVIEW.md docs/ai-native",
+        "make test make lint make build make check REVIEW.md",
         encoding="utf-8",
     )
     (root / "CLAUDE.md").write_text("See AGENTS.md", encoding="utf-8")
@@ -95,31 +98,30 @@ def test_main_fallisce_su_iniziativa_incompleta(tmp_path, monkeypatch, capsys):
     (root / "opencode.jsonc").write_text('{"permissions": []}', encoding="utf-8")
     (root / "backend/data/rag/farmaci.json").write_text('[{"id": "1"}]', encoding="utf-8")
 
-    skill = root / ".opencode/skills/demo-skill/SKILL.md"
-    skill.parent.mkdir(parents=True, exist_ok=True)
-    skill.write_text("---\nname: demo-skill\ndescription: Demo\n---\n", encoding="utf-8")
 
-    agent = root / ".opencode/agents/reviewer.md"
-    agent.parent.mkdir(parents=True, exist_ok=True)
-    agent.write_text("---\ndescription: Reviewer\n---\n", encoding="utf-8")
-
-    complete_dir = root / "docs/ai-native/2026-12-01-complete"
-    complete_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("intent.md", "spec.md", "plan.md"):
-        (complete_dir / name).write_text("# OK\n", encoding="utf-8")
-
-    incomplete_dir = root / "docs/ai-native/2026-12-02-missing-plan"
-    incomplete_dir.mkdir(parents=True, exist_ok=True)
-    (incomplete_dir / "intent.md").write_text("# Intent\n", encoding="utf-8")
-    (incomplete_dir / "spec.md").write_text("# Spec\n", encoding="utf-8")
-
+def test_main_passa_su_repo_pulito_senza_cartelle_private(tmp_path, monkeypatch):
+    _seed_minimal_repo(tmp_path)
     monkeypatch.setattr(check, "_tracked_files", lambda _root=None: ["README.md"])
 
-    code = check.main(root=root)
+    assert check.main(root=tmp_path) == 0
+
+
+def test_main_fallisce_su_file_privato_tracciato(tmp_path, monkeypatch, capsys):
+    _seed_minimal_repo(tmp_path)
+    monkeypatch.setattr(
+        check,
+        "_tracked_files",
+        lambda _root=None: [
+            "README.md",
+            "docs/ai-native/2026-12-23/intent.md",
+            ".opencode/agents/python-pro.md",
+        ],
+    )
+
+    code = check.main(root=tmp_path)
     captured = capsys.readouterr()
     assert code == 1
-    assert "incomplete initiative 2026-12-02-missing-plan" in captured.err
-    assert "plan.md" in captured.err
+    assert "forbidden tracked files" in captured.err
 
 
 def test_main_repo_corrente_e_valido():

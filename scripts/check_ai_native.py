@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""Deterministic check of the AI-native SDLC artifacts.
+"""Deterministic check of the public process artifacts and tracked files.
 
 This is the configuration eval: it does not call a model and needs no
-credentials, so it can run on every pull request. It checks that the process
-artifacts exist, that skills and agents have usable frontmatter, that no secret
-or generated build artifact is tracked, and that the runtime snapshot is
-present.
+credentials, so it can run on every pull request. It checks that the public
+process files exist, that no secret, generated build artifact, or private
+local directory (``docs/ai-native/``, ``.opencode/``) is tracked, and that the
+runtime snapshot is present.
 """
 
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -37,7 +36,6 @@ REQUIRED = [
     "backend/data/rag/sections.jsonl",
     "backend/data/rag/documento.jsonl",
     "backend/data/rag/farmaci.json",
-    "docs/ai-native/README.md",
 ]
 
 FORBIDDEN_DIRS = {
@@ -58,6 +56,8 @@ FORBIDDEN_PREFIXES = (
     "backend/data/rag/embeddings/",
     "backend/data/rag/text/",
     "backend/data/rag/pdf/",
+    "docs/ai-native/",
+    ".opencode/",
 )
 
 FORBIDDEN_FILES = {
@@ -68,23 +68,6 @@ FORBIDDEN_FILES = {
 }
 
 FORBIDDEN_SUFFIXES = (".pem", ".key")
-
-SKILL_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-
-
-def _frontmatter(path: Path) -> dict[str, str]:
-    text = path.read_text(encoding="utf-8")
-    if not text.startswith("---"):
-        return {}
-    _, _, rest = text.partition("---")
-    block, _, _ = rest.partition("---")
-    fields: dict[str, str] = {}
-    for line in block.splitlines():
-        if ":" not in line or line.lstrip().startswith("#"):
-            continue
-        key, _, value = line.partition(":")
-        fields[key.strip()] = value.strip().strip("\"'")
-    return fields
 
 
 def _strip_jsonc(text: str) -> str:
@@ -166,7 +149,7 @@ def main(root: Path | None = None) -> int:
             require(path.stat().st_size > 0, f"empty required file: {relative}")
 
     agents_md = (repo_root / "AGENTS.md").read_text(encoding="utf-8") if (repo_root / "AGENTS.md").is_file() else ""
-    for token in ("make test", "make lint", "make build", "make check", "REVIEW.md", "docs/ai-native"):
+    for token in ("make test", "make lint", "make build", "make check", "REVIEW.md"):
         require(token in agents_md, f"AGENTS.md does not mention {token!r}")
 
     claude_md = (repo_root / "CLAUDE.md").read_text(encoding="utf-8") if (repo_root / "CLAUDE.md").is_file() else ""
@@ -187,43 +170,6 @@ def main(root: Path | None = None) -> int:
             require(isinstance(config.get("permissions"), list), "opencode.jsonc has no permissions array")
         except json.JSONDecodeError as exc:
             errors.append(f"opencode.jsonc is not valid JSONC: {exc}")
-
-    skills = sorted((repo_root / ".opencode/skills").glob("*/SKILL.md"))
-    require(bool(skills), "no skills found under .opencode/skills/")
-    for skill in skills:
-        fields = _frontmatter(skill)
-        require(bool(fields.get("name")), f"{skill}: missing frontmatter name")
-        require(bool(fields.get("description")), f"{skill}: missing frontmatter description")
-        require(
-            bool(SKILL_ID.match(skill.parent.name)),
-            f"{skill.parent.name}: skill id is not kebab-case",
-        )
-
-    agents = sorted((repo_root / ".opencode/agents").glob("*.md"))
-    require(bool(agents), "no agents found under .opencode/agents/")
-    for agent in agents:
-        fields = _frontmatter(agent)
-        require(bool(fields.get("description")), f"{agent}: missing frontmatter description")
-
-    initiatives = [
-        path
-        for path in sorted((repo_root / "docs/ai-native").glob("*"))
-        if path.is_dir() and not path.name.startswith(".")
-    ]
-    require(bool(initiatives), "no docs/ai-native/<date>-<slug>/ with intent, spec and plan")
-    complete: list[Path] = []
-    for path in initiatives:
-        missing_docs = [
-            name
-            for name in ("intent.md", "spec.md", "plan.md")
-            if not ((path / name).is_file() and (path / name).stat().st_size > 0)
-        ]
-        if missing_docs:
-            errors.append(
-                f"incomplete initiative {path.name}: missing or empty {', '.join(missing_docs)}"
-            )
-        else:
-            complete.append(path)
 
     tracked: list[str] = []
     try:
@@ -256,9 +202,6 @@ def main(root: Path | None = None) -> int:
 
     print("AI-native process check")
     print(f"  ok  required artifacts ({len(REQUIRED)})")
-    print(f"  ok  skills ({len(skills)})")
-    print(f"  ok  agents ({len(agents)})")
-    print(f"  ok  initiatives ({len(complete)})")
     print(f"  ok  tracked files clean ({len(tracked)})")
     print(f"  ok  runtime snapshot ({farmaci} drugs)")
     print("OK")

@@ -11,12 +11,10 @@ The author may be an agent; the approval is always human.
    the diff or in logs, unsafe external calls, dependency risk.
 3. **Medical safety and grounding** — every health claim traceable to a
    leaflet block or named section; doses exact; warnings intact; red flags
-   escalate; disclaimer present. See
-   `.opencode/skills/medical-content-safety/SKILL.md`.
-4. **Compliance with the change** — the diff matches `spec.md` and `plan.md`
-   in `docs/ai-native/<date>-<slug>/`. Flag scope that is not in the plan, and
-   ask for `plan.md` to be updated when the implementation deliberately
-   departs from it.
+   escalate; disclaimer present. See the Medical safety non-negotiables in
+   `AGENTS.md` and `backend/tests/test_safety_contract.py`.
+4. **Compliance with the change** — the diff matches the stated PR scope and
+   agreed plan. Flag unrequested scope changes before merge.
 5. **Proof** — the PR shows the commands run and their output: `make test`,
    `make build` for UI/deploy changes, `python3 scripts/check_ai_native.py`,
    plus a browser check for user-facing flows.

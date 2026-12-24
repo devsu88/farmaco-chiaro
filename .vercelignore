@@ -20,3 +20,13 @@ backend/.env.*
 frontend/.next
 frontend/tsconfig.tsbuildinfo
 REPORT.md
+docs/ai-native
+.opencode
+_archivio-potati-uso-domestico
+farmaco-chiaro-subset-repo-pronto.tar.gz
+.playwright-mcp
+.superpowers
+backend/data/report.md
+backend/data/rag_quarantine.jsonl
+backend/data/eval_report.json
+logs*.jsonl

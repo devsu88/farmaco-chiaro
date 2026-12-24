@@ -1,10 +1,6 @@
 ## What changed
 
-<!-- One paragraph. Link the artifacts. -->
-
-- Intent: `docs/ai-native/<date>-<slug>/intent.md`
-- Spec: `docs/ai-native/<date>-<slug>/spec.md`
-- Plan: `docs/ai-native/<date>-<slug>/plan.md`
+<!-- One paragraph summarizing the change and why. -->
 
 ## Verification
 
@@ -41,7 +37,7 @@ user-facing copy changed. -->
 - [ ] Warnings stayed next to their condition; none were softened.
 - [ ] Red flags escalate to 112/118.
 - [ ] Disclaimer is present on every touched surface.
-- [ ] Reviewed with `.opencode/skills/medical-content-safety/SKILL.md`.
+- [ ] Reviewed against the Medical safety non-negotiables in `AGENTS.md`.
 
 ## Rollback
 
@@ -49,8 +45,8 @@ user-facing copy changed. -->
 
 ## Checklist
 
-- [ ] The diff matches `plan.md`, or `plan.md` was updated in this PR.
-- [ ] No secret, generated artifact or weakened test is in the diff.
+- [ ] The diff matches the stated PR scope.
+- [ ] No secret, generated artifact, private file (`docs/ai-native/`, `.opencode/`) or weakened test is in the diff.
 - [ ] `python3 scripts/check_ai_native.py` passes.
 - [ ] The code owner has approved; production deploy has a named release
       authorization.

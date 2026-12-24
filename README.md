@@ -34,7 +34,7 @@ understand a long text and prepare the questions to ask a professional.
   elderly, and storage/expiry.
 - **Formulations switcher**: switch between dosages and formats of the same medicine directly from
   the drug page, with formulation counts shown in search results.
-- **Interaction & duplicate-ingredient checker (`/interazioni`)**: deterministic check across 2–5
+- **Interaction & duplicate-ingredient checker (`/interazioni`)**: deterministic check across 2–6
   medicines that flags shared active ingredients and cross-references each leaflet's interaction and
   contraindication sections, with every passage cited (no LLM generation).
 - **Shareable card** with an offline SVG QR code and WhatsApp link, for relatives and caregivers.
@@ -69,8 +69,8 @@ question ─▶ BM25 + vector search ─▶ Reciprocal Rank Fusion ─▶ top pa
 | Frontend | Next.js 16, React 19, Tailwind CSS v3 | UI, security headers and same-origin proxy to the backend |
 | Backend | FastAPI, LangGraph | REST + SSE API and stateless chat orchestration |
 | Retrieval | Qdrant, BM25, RRF | Hybrid search for chat/guide/scenarios; fast lexical search on the home page |
-| LLM and AI services | OpenRouter | Chat, simplification, embeddings (`nvidia/nemotron-3.5-embed-1b:free`), text-to-speech |
-| Data | AIFA JSON | Registry, 12,892 chunks and citable blocks for 610 validated leaflets |
+| LLM and AI services | OpenRouter | Chat, simplification, embeddings (`qwen/qwen3-embedding-8b` @ 1536), text-to-speech |
+| Data | AIFA JSON | Registry, 47,392 chunks and 42,505 citable blocks for 2,482 validated leaflets (1,737 medicines, "uso domestico" subset) |
 
 ```text
 .
@@ -82,8 +82,7 @@ question ─▶ BM25 + vector search ─▶ Reciprocal Rank Fusion ─▶ top pa
 │   ├── eval/           # retrieval evaluation questions
 │   └── data/rag/       # chunks, sections, blocks, registry and index metadata (runtime snapshot)
 ├── frontend/           # Next.js App Router (UI, tests, same-origin /api/* proxy)
-├── docs/               # demo screenshots, design notes
-├── docs/ai-native/     # intent, spec, plan and audit for each change
+├── docs/               # demo screenshots
 ├── docker-compose.yml  # frontend + backend + local Qdrant
 ├── AGENTS.md           # operational guide for agents and maintainers
 └── vercel.json         # Vercel Services deploy, redirects and cron
@@ -99,19 +98,19 @@ question ─▶ BM25 + vector search ─▶ Reciprocal Rank Fusion ─▶ top pa
 - **The runtime data is a committed snapshot.** `backend/data/rag/` holds the generated chunks,
   sections and registry that the backend container ships with, so a deploy needs no ingestion step.
   `make dataset` and `make index` regenerate it from the Markdown files.
-- **Retrieval is evaluated, not assumed.** `make eval` scores dense retrieval on the 30 questions in
+- **Retrieval is evaluated, not assumed.** `make eval` scores dense retrieval on the 27 questions in
   `backend/eval/qa.jsonl` (a hit needs the right drug, the right section and the expected keywords);
   `uv run python -m aifa_rag.cli eval --mode runtime` evaluates the full runtime hybrid pipeline
   (`services/retrieval.py`):
 
-  | Mode (k = 5, 30 questions) | recall@5 | MRR | Misses |
+  | Mode (k = 5, 27 questions) | recall@5 | MRR | Misses |
   |---|---|---|---|
-  | Dense (`make eval`, Qdrant Cloud) | 0.933 | 0.900 | 2 |
-  | Runtime hybrid (`--mode runtime`) | 1.000 | 0.975 | 0 |
+  | Dense (`make eval`, Qwen3-8B @ 1536, Qdrant Cloud) | 1.000 | 0.975 | 0 |
+  | Runtime hybrid (`--mode runtime`, `RETRIEVAL_MODE=semantic`) | 1.000 | 0.954 | 0 |
+  | BM25-only baseline (`RETRIEVAL_MODE=bm25`) | 1.000 | 0.886 | 0 |
 
-  The 2 dense-only misses are short brand-name questions (*"A cosa serve il Plasil?"* and
-  *"A cosa serve l'Ebixa?"*), which the runtime hybrid pipeline resolves cleanly by combining
-  lexical drug matching with hybrid BM25 + vector retrieval.
+  All three modes achieve `recall@5 = 1.000` with zero misses; Qwen3-8B dense and runtime hybrid
+  retrieval improve ranking quality (MRR) over the BM25-only baseline.
 
 ## Quick start
 
@@ -185,9 +184,6 @@ The repository carries its own process, not just code:
 - **[`AGENTS.md`](AGENTS.md)** — commands, architecture, source of truth, medical
   invariants and gotchas. `CLAUDE.md` imports it for Claude Code.
 - **[`REVIEW.md`](REVIEW.md)** — the review passes and what counts as important.
-- **[`docs/ai-native/`](docs/ai-native/)** — the `intent → spec → plan` chain for
-  each non-trivial change, plus the audit of the current process.
-- **`.opencode/skills/`** — medical-content safety and the change workflow.
 - **`opencode.jsonc`** — deterministic guardrails on secrets, generated
   artifacts, force-push and production deploys.
 
@@ -204,8 +200,9 @@ Production runs on **Vercel Services** with two services:
 
 The configuration is in `vercel.json`. The backend container ships the runtime artifacts in
 `backend/data/rag/`; the vectors live on Qdrant Cloud behind the `farmaci_v1` alias. Set
-`QDRANT_URL`, `QDRANT_API_KEY` and `EMBEDDING_MODEL` (default `nvidia/nemotron-3.5-embed-1b:free`)
-for Production and Preview — plus optional operational secrets (`CRON_SECRET`,
+`QDRANT_URL`, `QDRANT_API_KEY`, `EMBEDDING_MODEL` (default `qwen/qwen3-embedding-8b`) and
+`EMBEDDING_DIMENSIONS` (default `1536`) for Production and Preview — plus optional operational
+secrets (`CRON_SECRET`,
 `INTERNAL_PROXY_SECRET`, `LOG_HASH_SALT`) — then load the index from your machine:
 
 ```bash
@@ -222,11 +219,15 @@ free tier from being suspended. If Qdrant is unreachable, retrieval keeps workin
 
 - The simplified text is LLM-generated from the leaflet. It can omit or soften details, which is why
   the original stays one click away and every statement is cited.
-- Coverage is the 610 validated leaflets (`12,892` chunks) currently in the dataset; corrupted
-  source leaflets are automatically quarantined during dataset generation, and the catalogue is
-  still growing.
+- Coverage is the 2,482 validated leaflets (`47,392` chunks across `1,737` medicines in the
+  "uso domestico" subset) currently in the dataset; corrupted source leaflets are automatically
+  quarantined during dataset generation, and the catalogue is still growing.
 - The interaction checker (`/interazioni`) cross-references only the AIFA leaflets present in the
   catalogue and does not replace a doctor, pharmacist or a dedicated clinical drug-interaction
   database.
-- Retrieval quality is measured on a small question set (30 questions in `backend/eval/qa.jsonl`), not a large benchmark.
+- Retrieval quality is measured on a small question set (27 questions in `backend/eval/qa.jsonl`), not a large benchmark.
 - The interface and the content are Italian only.
+
+## License
+
+Released under the [MIT License](LICENSE).
