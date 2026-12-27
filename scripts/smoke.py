@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
-DEFAULT_BASE_URL = "https://farmaco-chiaro.vercel.app"
+DEFAULT_BASE_URL = "https://farmaco-chiaro-web-t4ggp7vlwq-oc.a.run.app"
 DEFAULT_TIMEOUT = 15.0
 FARMACO = "012745_01"
 

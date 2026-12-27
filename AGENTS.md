@@ -127,7 +127,7 @@ they stay private and gitignored.
 - The chat graph is stateless. A persistent session store is not implemented.
 - Home search is lexical on purpose: it must answer on every keystroke without
   calling the embedding provider.
-- Vercel containers have no persistent disk. Cache goes to `CACHE_DIR`; the
+- Cloud Run containers have no persistent disk. Cache goes to `CACHE_DIR`; the
   Qdrant index is external.
 - Rate limiting is in memory per instance (`backend/app/rate_limit.py`):
   20/min chat and simplify, 10/min TTS, 15/min semantic search
@@ -138,19 +138,26 @@ they stay private and gitignored.
 
 ## Deploy and rollback
 
-Production is Vercel Services (`vercel.json`): `frontend` + `backend`
-container. A human must authorize production deploys. Preview deploys are
-safe. Rollback means promoting the previous healthy deployment
-(`vercel rollback` or the Vercel dashboard) and verifying `/api/rag/status`
-and a drug page. Do not change production data or indexes without a rollback
-plan.
+Production runs on Google Cloud Run (`europe-west8`): `farmaco-chiaro-web`
+(Next.js, 0.5 vCPU / 512 MiB) and `farmaco-chiaro-api` (FastAPI container,
+1 vCPU / 2 GiB because startup warmup exceeds 1 GiB). Deploy with
+`./scripts/gcp/deploy.sh` (images on ghcr.io, pinned digests, config frozen
+in the script, secrets from Secret Manager). A human must authorize
+production deploys. Rollback means shifting traffic back to the previous
+revision: `gcloud run services update-traffic SERVICE
+--to-revisions=REVISION=100 --project farmaco-chiaro --region europe-west8`,
+then verify `/api/rag/status` and a drug page. Do not change production data
+or indexes without a rollback plan.
 
-**Verified on 2026-12-24:** a push to `main` did **not** create a new
-Production deployment. Treat Production as manual: run `vercel ls`, deploy
-explicitly with `vercel --prod` only after authorization, then verify
-`/api/health` (`commit` must equal `HEAD`), `/api/rag/status` (expected stack:
-`qwen/qwen3-embedding-8b` @1536, 2,482 leaflets), and run `make smoke`. Do not
-assume that a merge is live.
+After a production deploy, verify `/api/health`, `/api/rag/status` (expected
+stack: `qwen/qwen3-embedding-8b` @1536, 2,482 leaflets) and run `make smoke`
+(its default base URL is the Cloud Run web service). The daily Qdrant
+keepalive is the Cloud Scheduler job `farmaco-keepalive` (06:00 Europe/Rome)
+calling `/api/rag/keepalive` with the cron secret.
+
+The Vercel project was decommissioned on 2026-12-27: `vercel.json` is gone
+and Vercel-era tooling (`make export-logs`, `vercel` CLI commands) no longer
+applies.
 
 ## Where knowledge lives
 

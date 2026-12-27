@@ -7,15 +7,15 @@ comes from.
 The app does not give diagnoses and does not replace a doctor or pharmacist. It helps people
 understand a long text and prepare the questions to ask a professional.
 
-[![Home page](docs/img/home.png)](https://farmaco-chiaro.vercel.app)
+[![Home page](docs/img/home.png)](https://farmaco-chiaro-web-t4ggp7vlwq-oc.a.run.app)
 
-**[Live demo](https://farmaco-chiaro.vercel.app)** · [How it works](#how-it-works) · [Quick start](#quick-start) · [Limitations](#limitations)
+**[Live demo](https://farmaco-chiaro-web-t4ggp7vlwq-oc.a.run.app)** · [How it works](#how-it-works) · [Quick start](#quick-start) · [Limitations](#limitations)
 
 > The interface is in Italian: the leaflets and their readers are Italian.
 
 ## What it does
 
-[![Drug page with the plain-language version](docs/img/farmaco.png)](https://farmaco-chiaro.vercel.app)
+[![Drug page with the plain-language version](docs/img/farmaco.png)](https://farmaco-chiaro-web-t4ggp7vlwq-oc.a.run.app)
 
 - **Plain / Original toggle**: the easy version is front and centre, the full original leaflet is
   one click away.
@@ -85,7 +85,7 @@ question ─▶ BM25 + vector search ─▶ Reciprocal Rank Fusion ─▶ top pa
 ├── docs/               # demo screenshots
 ├── docker-compose.yml  # frontend + backend + local Qdrant
 ├── AGENTS.md           # operational guide for agents and maintainers
-└── vercel.json         # Vercel Services deploy, redirects and cron
+└── scripts/gcp/deploy.sh # Cloud Run deploy (build, push, deploy)
 ```
 
 ## Key decisions
@@ -193,17 +193,24 @@ or agent configuration change.
 
 ## Deploy
 
-Production runs on **Vercel Services** with two services:
+Production runs on **Google Cloud Run** (region `europe-west8`, Milano) with
+two services:
 
-- `frontend`: the Next.js app.
-- `backend`: the FastAPI container, reached from the frontend through the private `BACKEND_URL` binding.
+- `farmaco-chiaro-web`: the Next.js app (0.5 vCPU / 512 MiB).
+- `farmaco-chiaro-api`: the FastAPI container (1 vCPU / 2 GiB — startup
+  warmup exceeds 1 GiB), reachable only through the frontend proxy, which
+  adds the internal secret header.
 
-The configuration is in `vercel.json`. The backend container ships the runtime artifacts in
-`backend/data/rag/`; the vectors live on Qdrant Cloud behind the `farmaci_v1` alias. Set
-`QDRANT_URL`, `QDRANT_API_KEY`, `EMBEDDING_MODEL` (default `qwen/qwen3-embedding-8b`) and
-`EMBEDDING_DIMENSIONS` (default `1536`) for Production and Preview — plus optional operational
-secrets (`CRON_SECRET`,
-`INTERNAL_PROXY_SECRET`, `LOG_HASH_SALT`) — then load the index from your machine:
+Deploy with `./scripts/gcp/deploy.sh`: it builds and pushes both images to
+ghcr.io, then deploys them with pinned digests; configuration is frozen in
+the script and secrets come from Google Secret Manager. `--skip-build`
+redeploys the already-pushed images. The backend container ships the runtime
+artifacts in `backend/data/rag/`; the vectors live on Qdrant Cloud behind the
+`farmaci_v1` alias. Set `QDRANT_URL`, `QDRANT_API_KEY`, `EMBEDDING_MODEL`
+(default `qwen/qwen3-embedding-8b`) and `EMBEDDING_DIMENSIONS` (default
+`1536`) — plus the operational secrets (`CRON_SECRET`,
+`INTERNAL_PROXY_SECRET`) in Secret Manager — then load the index from your
+machine:
 
 ```bash
 make index
