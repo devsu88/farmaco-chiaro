@@ -19,6 +19,7 @@ COPY services ./services
 COPY graph ./graph
 COPY tools ./tools
 COPY data ./data
+RUN chmod -R a+rX /app/aifa_rag /app/app /app/services /app/graph /app/tools /app/data
 
 RUN mkdir -p /tmp/farmaco-chiaro-cache && \
     chown -R app:app /tmp/farmaco-chiaro-cache
