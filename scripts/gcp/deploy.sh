@@ -56,10 +56,24 @@ if [ "${1:-}" != "--skip-build" ]; then
   docker push "$WEB_IMAGE"
 fi
 
+# 2b) Risolve i tag in digest immutabili: il mirror di pull di Cloud Run può
+#     servire un manifest stantio per un tag mutabile già pullato in passato.
+image_digest() {
+  docker buildx imagetools inspect "$1" 2>/dev/null | awk '/^Digest:/{print $2}'
+}
+API_DIGEST="$(image_digest "$API_IMAGE")"
+WEB_DIGEST="$(image_digest "$WEB_IMAGE")"
+if [ -z "$API_DIGEST" ] || [ -z "$WEB_DIGEST" ]; then
+  echo "ERRORE: impossibile risolvere il digest da ghcr.io" >&2
+  exit 1
+fi
+API_IMAGE_REF="${API_IMAGE%:*}@${API_DIGEST}"
+WEB_IMAGE_REF="${WEB_IMAGE%:*}@${WEB_DIGEST}"
+
 # 3) Deploy backend (FastAPI).
 gcloud run deploy "$API_SERVICE" \
-  --image "$API_IMAGE" --project "$PROJECT" --region "$REGION" \
-  --allow-unauthenticated --cpu 0.5 --memory 1Gi \
+  --image "$API_IMAGE_REF" --project "$PROJECT" --region "$REGION" \
+  --allow-unauthenticated --cpu 1 --memory 2Gi \
   --timeout 300 --min-instances 0 --max-instances 2 --no-cpu-boost \
   --set-env-vars "$BACKEND_ENV" \
   --set-secrets="QDRANT_API_KEY=qdrant-api-key:latest,OPENROUTER_API_KEY=openrouter-api-key:latest,INTERNAL_PROXY_SECRET=internal-proxy-secret:latest,CRON_SECRET=cron-secret:latest"
@@ -69,7 +83,7 @@ API_URL="$(gcloud run services describe "$API_SERVICE" \
 
 # 4) Deploy frontend (Next.js standalone).
 gcloud run deploy "$WEB_SERVICE" \
-  --image "$WEB_IMAGE" --project "$PROJECT" --region "$REGION" \
+  --image "$WEB_IMAGE_REF" --project "$PROJECT" --region "$REGION" \
   --allow-unauthenticated --cpu 0.5 --memory 512Mi \
   --timeout 300 --min-instances 0 --max-instances 2 --no-cpu-boost \
   --set-env-vars "BACKEND_URL=${API_URL}" \
