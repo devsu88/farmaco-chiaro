@@ -10,7 +10,6 @@
 #   - docker login ghcr.io effettuato (PAT con write:packages)
 #   - 4 secret in Secret Manager: qdrant-api-key, openrouter-api-key,
 #     internal-proxy-secret, cron-secret
-#   - Vercel CLI autenticata (per il pull delle variabili di configurazione)
 set -euo pipefail
 
 PROJECT="farmaco-chiaro"
@@ -22,31 +21,10 @@ API_SERVICE="farmaco-chiaro-api"
 WEB_SERVICE="farmaco-chiaro-web"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
-ENV_FILE="$(mktemp)"
-trap 'rm -f "$ENV_FILE"' EXIT
-
-# 1) Variabili di configurazione (NON sensibili) dall'ambiente production Vercel.
-#    Le due API key arrivano da Secret Manager, non da qui.
-cd "$ROOT"
-vercel env pull "$ENV_FILE" --environment=production --project farmaco-chiaro --yes
-
-env_kv() {
-  local out="" k v
-  for k in "$@"; do
-    v="$(grep -m1 "^${k}=" "$ENV_FILE" | cut -d= -f2- | tr -d '\r' | sed "s/^['\"]//; s/['\"]$//")"
-    if [ -z "$v" ]; then
-      echo "ERRORE: variabile ${k} assente nel pull Vercel" >&2
-      return 1
-    fi
-    out+="${k}=${v},"
-  done
-  printf '%s' "${out%,}"
-}
-
-BACKEND_ENV="$(env_kv QDRANT_URL OPENROUTER_BASE_URL CHAT_MODEL SIMPLIFY_MODEL \
-  LLM_TIMEOUT RETRIEVAL_MODE EMBEDDING_MODEL EMBEDDING_TIMEOUT \
-  EMBEDDING_BATCH_SIZE EMBEDDING_DIMENSIONS TTS_MODEL TTS_VOICE TTS_TIMEOUT \
-  TTS_MAX_CHARS TTS_SAMPLE_RATE)"
+# 1) Variabili di configurazione (NON sensibili), congelate. Prima del
+#    decommissioning di Vercel ereditavano dall'env production Vercel;
+#    ora vivono qui. I segreti arrivano da Secret Manager.
+BACKEND_ENV="QDRANT_URL=https://1cd572c5-71b4-4340-95a0-e2c2da38707b.eu-central-1-0.aws.cloud.qdrant.io,OPENROUTER_BASE_URL=https://openrouter.ai/api/v1,CHAT_MODEL=nvidia/nemotron-3.5-super-vl:free,SIMPLIFY_MODEL=nvidia/nemotron-3.5-super-vl:free,LLM_TIMEOUT=90,RETRIEVAL_MODE=semantic,EMBEDDING_MODEL=qwen/qwen3-embedding-8b,EMBEDDING_TIMEOUT=60,EMBEDDING_BATCH_SIZE=32,EMBEDDING_DIMENSIONS=1536,TTS_MODEL=heygen/heygen-voice-1-turbo:free,TTS_VOICE=nadine,TTS_TIMEOUT=90,TTS_MAX_CHARS=5000,TTS_SAMPLE_RATE=16000"
 
 # 2) Build e push delle immagini (pubbliche su ghcr.io).
 if [ "${1:-}" != "--skip-build" ]; then
