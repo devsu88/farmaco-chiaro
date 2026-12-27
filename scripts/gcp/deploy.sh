@@ -87,7 +87,7 @@ gcloud run deploy "$WEB_SERVICE" \
   --allow-unauthenticated --cpu 0.5 --memory 512Mi \
   --timeout 300 --min-instances 0 --max-instances 2 --no-cpu-boost \
   --set-env-vars "BACKEND_URL=${API_URL}" \
-  --set-secrets="INTERNAL_PROXY_SECRET=internal-proxy-secret:latest"
+  --set-secrets="INTERNAL_PROXY_SECRET=internal-proxy-secret:latest,CRON_SECRET=cron-secret:latest"
 
 WEB_URL="$(gcloud run services describe "$WEB_SERVICE" \
   --project "$PROJECT" --region "$REGION" --format='value(status.url)')"
