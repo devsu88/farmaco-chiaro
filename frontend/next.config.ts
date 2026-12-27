@@ -53,6 +53,25 @@ const nextConfig: NextConfig = {
       },
     ]
   },
+  async redirects() {
+    return [
+      { source: "/farmaco/tachipirina_1000", destination: "/farmaco/012745_01", permanent: true },
+      { source: "/farmaco/tachipirina_1000/:path*", destination: "/farmaco/012745_01/:path*", permanent: true },
+      { source: "/farmaco/aspirina_500", destination: "/farmaco/004763_01", permanent: true },
+      { source: "/farmaco/aspirina_500/:path*", destination: "/farmaco/004763_01/:path*", permanent: true },
+      { source: "/farmaco/augmentin", destination: "/farmaco/026089_01", permanent: true },
+      { source: "/farmaco/augmentin/:path*", destination: "/farmaco/026089_01/:path*", permanent: true },
+      { source: "/farmaco/moment", destination: "/farmaco/025669_01", permanent: true },
+      { source: "/farmaco/moment/:path*", destination: "/farmaco/025669_01/:path*", permanent: true },
+      { source: "/farmaco/plasil", destination: "/farmaco/020766_02", permanent: true },
+      { source: "/farmaco/plasil/:path*", destination: "/farmaco/020766_02/:path*", permanent: true },
+      { source: "/scheda/tachipirina_1000", destination: "/scheda/012745_01", permanent: true },
+      { source: "/scheda/aspirina_500", destination: "/scheda/004763_01", permanent: true },
+      { source: "/scheda/augmentin", destination: "/scheda/026089_01", permanent: true },
+      { source: "/scheda/moment", destination: "/scheda/025669_01", permanent: true },
+      { source: "/scheda/plasil", destination: "/scheda/020766_02", permanent: true },
+    ]
+  },
 }
 
 export default nextConfig
